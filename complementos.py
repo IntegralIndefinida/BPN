@@ -4,10 +4,16 @@
 #  R3. Atribución del cambio del BPN por semanas de gestación con tres
 #      convenciones (el reparto por grupo no es único).
 #  R4. Distribución del peso dentro de cada grupo de semanas, por año.
+#  R9. Tendencia nacional estandarizada por edad, paridad y educación, y
+#      composición de las madres por año (la fecundidad cayó 37 %).
+#  S2. Cambio porcentual anual por tramos (regresión segmentada).
 #  Salidas: Complementos_revision_BPN.xlsx y el log.
+
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
+import statsmodels.api as sm
 
 import comun_bpn as cb
 import obj1_evolucion as o1
@@ -83,12 +89,129 @@ def peso_por_gestacion(tp: pd.DataFrame) -> pd.DataFrame:
     return d[["subconjunto", "gestacion", "anio", "n", *cb.PESO_GRUPO_ETQ.values()]]
 
 
+# R9. ¿Cambió el BPN o cambió quién tiene hijos? Estandarización directa
+
+ESTANDARES = {"est_edad": ["edad6"], "est_edad_paridad": ["edad6", "paridad3"],
+              "est_edad_paridad_educ": ["edad6", "paridad3", "educ4"]}
+PERIODOS_CAMBIO = [(2005, 2024), (2005, 2015), (2015, 2024), (2021, 2024)]
+
+
+def _estandar_directa(base: pd.DataFrame, por: list[str]) -> pd.Series:
+    """Prevalencia anual (%) con la composición por `por` de toda la serie."""
+    g = base.groupby(["anio", *por], observed=True)[["con_peso", "bpn_n"]].sum()
+    w = base.groupby(por, observed=True)["con_peso"].sum()
+    p = (g["bpn_n"] / g["con_peso"]).unstack("anio")
+    assert p.notna().all().all(), f"estrato vacío en algún año ({por})"
+    return 100 * p.mul(w / w.sum(), axis=0).sum()
+
+
+def tendencia_estandarizada(celdas: pd.DataFrame) -> pd.DataFrame:
+    """Prevalencia nacional cruda y estandarizada por edad, por edad y paridad,
+    y por edad, paridad y educación, entre los nacidos con peso y las tres
+    variables conocidas. Población estándar: esos nacidos en 2005-2024."""
+    llaves = ESTANDARES["est_edad_paridad_educ"]
+    base = celdas[celdas["con_peso"].gt(0) & celdas[llaves].notna().all(axis=1)]
+    d = base.groupby("anio")[["con_peso", "bpn_n"]].sum()
+    out = pd.DataFrame({"n": d["con_peso"], "pct_cruda": 100 * d["bpn_n"] / d["con_peso"]})
+    for nombre, por in ESTANDARES.items():
+        out[nombre] = _estandar_directa(base, por)
+    return out.reset_index()
+
+
+def tendencia_cambios(est: pd.DataFrame) -> pd.DataFrame:
+    """Cambio (pp) de cada serie de `tendencia_estandarizada` por periodo."""
+    e = est.set_index("anio").drop(columns="n")
+    return pd.DataFrame([{"periodo": f"{a0}-{a1}", **(e.loc[a1] - e.loc[a0])}
+                         for a0, a1 in PERIODOS_CAMBIO])
+
+
+def composicion_madres(celdas: pd.DataFrame) -> pd.DataFrame:
+    """Por año, entre los nacidos con peso: % de primeros hijos, de terceros o
+    más, de madres menores de 20 y de 35 o más, y con educación superior
+    (cada uno sobre los que tienen el dato); % de partos múltiples y BPN en
+    únicos y en múltiples."""
+    c = celdas[celdas["con_peso"].gt(0)]
+
+    def pct(col, valores):
+        con = c[c[col].notna()]
+        return 100 * (con[con[col].isin(valores)].groupby("anio")["con_peso"].sum()
+                      / con.groupby("anio")["con_peso"].sum())
+
+    d = pd.DataFrame({"pct_primer_hijo": pct("paridad3", [1]),
+                      "pct_tercero_o_mas": pct("paridad3", [3]),
+                      "pct_menor_20": pct("edad6", [1]),
+                      "pct_35_o_mas": pct("edad6", [5, 6]),
+                      "pct_educ_superior": pct("educ4", [4])})
+    m = cb.conteos(["parto_multiple", "bajo_peso"],
+                   list(range(cb.ANIO_INI, cb.ANIO_FIN + 1)), dropna=False)
+    m = m[m["parto_multiple"].notna() & m["bajo_peso"].notna()]
+    m = m.assign(mult=m["parto_multiple"].astype(bool),
+                 bpn=m["n"].where(m["bajo_peso"].astype(bool), 0))
+    k = m.groupby(["anio", "mult"])[["n", "bpn"]].sum().unstack("mult")
+    d["pct_multiples"] = 100 * k["n"][True] / k["n"].sum(axis=1)
+    d["pct_bpn_unicos"] = 100 * k["bpn"][False] / k["n"][False]
+    d["pct_bpn_multiples"] = 100 * k["bpn"][True] / k["n"][True]
+    return d.reset_index()
+
+
+# S2. Cambio porcentual anual por tramos
+
+MIN_TRAMO = 3     # años por tramo, contando los quiebres
+
+
+def _ajuste_tramos(d: pd.DataFrame, quiebres: tuple):
+    """Poisson log-lineal continuo con un cambio de pendiente en cada quiebre."""
+    t = d["anio"].to_numpy(float)
+    X = sm.add_constant(np.column_stack([t] + [np.clip(t - k, 0, None) for k in quiebres]))
+    return sm.GLM(d["bpn_n"].to_numpy(float), X, family=sm.families.Poisson(),
+                  offset=np.log(d["con_peso"].to_numpy(float))).fit(cov_type="HC0"), X
+
+
+def apc_tramos(celdas: pd.DataFrame) -> pd.DataFrame:
+    """APC nacional con 0, 1 y 2 quiebres. Para cada número de quiebres se
+    eligen los años que minimizan la devianza; `elegido` marca el modelo de
+    menor BIC (el de Joinpoint: ln(SCE/n) + k·ln(n)/n sobre el log de la
+    prevalencia, con dos parámetros por quiebre).
+
+    shortcut: rejilla de años enteros y BIC, sin la prueba de permutación de
+    Kim et al. (2000) para el número de quiebres; usar el programa Joinpoint
+    del NCI si se necesita esa prueba."""
+    d = celdas.groupby("anio")[["con_peso", "bpn_n"]].sum().reset_index()
+    anios, n = d["anio"].tolist(), len(d)
+    y = np.log(d["bpn_n"] / d["con_peso"]).to_numpy()
+    filas = []
+    for j in (0, 1, 2):
+        validos = [q for q in combinations(anios[MIN_TRAMO - 1:n - MIN_TRAMO + 1], j)
+                   if all(b - a >= MIN_TRAMO - 1 for a, b in zip(q, q[1:]))]
+        mejor = min(validos, key=lambda q: _ajuste_tramos(d, q)[0].deviance)
+        res, X = _ajuste_tramos(d, mejor)
+        sce = ((y - np.log(res.fittedvalues / d["con_peso"].to_numpy())) ** 2).sum()
+        bic = np.log(sce / n) + (2 + 2 * j) * np.log(n) / n
+        V = res.cov_params() * n / (n - X.shape[1])       # corrección HC1
+        cortes = [anios[0], *mejor, anios[-1]]
+        for m, (a, b) in enumerate(zip(cortes, cortes[1:])):
+            c = np.zeros(X.shape[1])
+            c[1:2 + m] = 1                  # pendiente del tramo m
+            beta, se = c @ res.params, np.sqrt(c @ V @ c)
+            filas.append({"quiebres": j, "tramo": f"{a}-{b}",
+                          "apc": 100 * (np.exp(beta) - 1),
+                          "li": 100 * (np.exp(beta - 1.96 * se) - 1),
+                          "ls": 100 * (np.exp(beta + 1.96 * se) - 1), "bic": bic})
+    out = pd.DataFrame(filas)
+    return out.assign(elegido=out["bic"].eq(out["bic"].min()).astype(int))
+
+
 def calcular(celdas: pd.DataFrame) -> dict:
     """Tablas complementarias; cada clave es una hoja del xlsx."""
     tp = o1.tabla_parto()
     dg = o1.descomp_gestacion_conocida(tp, o1.gestacion_fina(tp))
+    est = tendencia_estandarizada(celdas)
     return {"Atribucion_gestacion": atribucion_gestacion(dg),
-            "Peso_por_gestacion": peso_por_gestacion(tp)}
+            "Peso_por_gestacion": peso_por_gestacion(tp),
+            "Tendencia_estandarizada": est,
+            "Tendencia_cambios": tendencia_cambios(est),
+            "Composicion_madres": composicion_madres(celdas),
+            "APC_tramos": apc_tramos(celdas)}
 
 
 def imprimir(r: dict) -> None:
@@ -102,6 +225,14 @@ def imprimir(r: dict) -> None:
     p = p[p["subconjunto"].eq("Todos") & p["gestacion"].isin([TERMINO, "37 sem."])
           & p["anio"].isin([2005, 2008, 2015, 2021, 2024])]
     print(p.drop(columns="subconjunto").round(2).to_string(index=False))
+    print("\n--- R9. Prevalencia nacional cruda y estandarizada (%) ---")
+    print(r["Tendencia_estandarizada"].round(2).to_string(index=False))
+    print("\nCambio por periodo (pp):")
+    print(r["Tendencia_cambios"].round(2).to_string(index=False))
+    print("\nComposición de las madres y partos múltiples (%):")
+    print(r["Composicion_madres"].round(2).to_string(index=False))
+    print("\n--- S2. APC por tramos (0, 1 y 2 quiebres) ---")
+    print(r["APC_tramos"].round(3).to_string(index=False))
 
 
 def graficos(r: dict) -> dict:
