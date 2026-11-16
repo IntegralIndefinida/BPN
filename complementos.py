@@ -7,6 +7,8 @@
 #  R9. Tendencia nacional estandarizada por edad, paridad y educación, y
 #      composición de las madres por año (la fecundidad cayó 37 %).
 #  S2. Cambio porcentual anual por tramos (regresión segmentada).
+#  R6. Registro y atención del parto en los departamentos de referencia.
+#  R7. Controles prenatales por año.
 #  Salidas: Complementos_revision_BPN.xlsx y el log.
 
 from itertools import combinations
@@ -17,6 +19,7 @@ import statsmodels.api as sm
 
 import comun_bpn as cb
 import obj1_evolucion as o1
+import obj2_desigualdades as o2
 
 EXCEL = "Complementos_revision_BPN.xlsx"
 LOG = "log_05_complementos"
@@ -201,6 +204,85 @@ def apc_tramos(celdas: pd.DataFrame) -> pd.DataFrame:
     return out.assign(elegido=out["bic"].eq(out["bic"].min()).astype(int))
 
 
+# R6. ¿La referencia tiene poco BPN o lo registra peor? Registro y atención
+
+REFERENCIA, RESTO, PAIS = "Referencia (5 departamentos)", "Resto de departamentos", "Colombia"
+_SIN_DATO = "Sin información"
+
+
+def _grupos(dpto: pd.Series) -> dict:
+    """Máscaras por grupo de departamentos de residencia (códigos DIVIPOLA)."""
+    valido = dpto.isin(cb.DPTOS_VALIDOS)
+    ref = dpto.isin(o2.DPTOS_REF)
+    return {REFERENCIA: ref, **{cb.DPTO_NOM[c]: dpto.eq(c) for c in o2.DPTOS_REF},
+            RESTO: valido & ~ref, PAIS: valido}
+
+
+def _pct(d: pd.DataFrame, caso: pd.Series, conocido: pd.Series, peso: str = "n") -> pd.Series:
+    """% de `caso` entre los `conocido`, por quinquenio, ponderado por `peso`."""
+    return 100 * (d[peso].where(caso & conocido, 0).groupby(d["quinq"]).sum()
+                  / d[peso].where(conocido, 0).groupby(d["quinq"]).sum())
+
+
+def registro_referencia(celdas: pd.DataFrame, tp: pd.DataFrame) -> pd.DataFrame:
+    """Por quinquenio, en la referencia, cada uno de sus cinco departamentos,
+    el resto y el país: % de partos en institución de salud y atendidos por
+    médico, % de nacidos sin peso y en zona rural, y perfil obstétrico de los
+    partos únicos (% de cesáreas, % de nacidos antes de las 38 semanas y BPN
+    en los de 38 semanas y más). Cada porcentaje se calcula sobre los
+    registros con el dato."""
+    anios = list(range(cb.ANIO_INI, cb.ANIO_FIN + 1))
+    quinq = lambda a: ((a - cb.ANIO_INI) // 5 + 1).map(o2.QUINQ_ETQ)
+    sp = cb.conteos(["dpto_residencia", "sitio_parto", "atencion_parto"], anios, dropna=False)
+    sp = sp.assign(quinq=quinq(sp["anio"]), dpto=sp["dpto_residencia"].astype("float"))
+    sitio, aten = sp["sitio_parto"].astype(object), sp["atencion_parto"].astype(object)
+    ce = celdas.assign(quinq=quinq(celdas["anio"]))
+    u = tp[tp["pluralidad"].eq("Único")]
+    u = u.assign(quinq=quinq(u["anio"]),
+                 dpto=u["departamento"].map({v: k for k, v in cb.DPTO_NOM.items()}))
+    partes = []
+    for nombre in _grupos(sp["dpto"]):
+        a, c, t = (x[_grupos(x[col])[nombre]] for x, col in
+                   [(sp, "dpto"), (ce, "dpto_res"), (u, "dpto")])
+        termino = t["gest3"].eq(TERMINO)
+        partes.append(pd.DataFrame({
+            "nacidos": c.groupby("quinq")["n"].sum(),
+            "pct_institucional": _pct(a, sitio[a.index].eq("Institución de salud"),
+                                      sitio[a.index].notna() & sitio[a.index].ne(_SIN_DATO)),
+            "pct_medico": _pct(a, aten[a.index].eq("Médico"),
+                               aten[a.index].notna() & aten[a.index].ne(_SIN_DATO)),
+            "pct_sin_peso": 100 * (1 - c.groupby("quinq")["con_peso"].sum()
+                                   / c.groupby("quinq")["n"].sum()),
+            "pct_rural": _pct(c, c["area2"].eq(2), c["area2"].notna()),
+            "pct_bpn": 100 * (c.groupby("quinq")["bpn_n"].sum()
+                              / c.groupby("quinq")["con_peso"].sum()),
+            "pct_cesarea_unicos": _pct(t, t["parto"].eq("Cesárea"), t["parto"].notna()),
+            "pct_antes_38_unicos": _pct(t, ~termino, t["gest3"].notna()),
+            "pct_bpn_38ymas_unicos": 100 * (t["bpn_n"].where(termino, 0).groupby(t["quinq"]).sum()
+                                            / t["n"].where(termino, 0).groupby(t["quinq"]).sum()),
+            "pct_bpn_antes_38_unicos": 100 * (t["bpn_n"].where(~termino, 0).groupby(t["quinq"]).sum()
+                                              / t["n"].where(~termino, 0).groupby(t["quinq"]).sum()),
+        }).assign(grupo=nombre).reset_index())
+    d = pd.concat(partes, ignore_index=True)
+    return d[["grupo", "quinq", *[c for c in d.columns if c not in ("grupo", "quinq")]]]
+
+
+# R7. Controles prenatales por año
+
+def controles_anual() -> pd.DataFrame:
+    """Por año: % de nacidos sin dato de controles prenatales y, entre los que
+    lo tienen, % sin ningún control, con cuatro o más y con ocho o más, y media."""
+    d = cb.conteos(["consultas"], list(range(cb.ANIO_INI, cb.ANIO_FIN + 1)), dropna=False)
+    k = d["consultas"].astype("float")
+    con = d[k.notna()].assign(k=k[k.notna()])
+    tot, n = d.groupby("anio")["n"].sum(), con.groupby("anio")["n"].sum()
+    parte = lambda m: 100 * con["n"].where(m, 0).groupby(con["anio"]).sum() / n
+    return pd.DataFrame({
+        "pct_sin_dato": 100 * (1 - n / tot), "pct_ninguno": parte(con["k"].eq(0)),
+        "pct_4_o_mas": parte(con["k"].ge(4)), "pct_8_o_mas": parte(con["k"].ge(8)),
+        "media": (con["n"] * con["k"]).groupby(con["anio"]).sum() / n}).reset_index()
+
+
 def calcular(celdas: pd.DataFrame) -> dict:
     """Tablas complementarias; cada clave es una hoja del xlsx."""
     tp = o1.tabla_parto()
@@ -211,7 +293,9 @@ def calcular(celdas: pd.DataFrame) -> dict:
             "Tendencia_estandarizada": est,
             "Tendencia_cambios": tendencia_cambios(est),
             "Composicion_madres": composicion_madres(celdas),
-            "APC_tramos": apc_tramos(celdas)}
+            "APC_tramos": apc_tramos(celdas),
+            "Registro_referencia": registro_referencia(celdas, tp),
+            "Controles_prenatales": controles_anual()}
 
 
 def imprimir(r: dict) -> None:
@@ -233,6 +317,10 @@ def imprimir(r: dict) -> None:
     print(r["Composicion_madres"].round(2).to_string(index=False))
     print("\n--- S2. APC por tramos (0, 1 y 2 quiebres) ---")
     print(r["APC_tramos"].round(3).to_string(index=False))
+    print("\n--- R6. Registro y atención del parto en la referencia ---")
+    print(r["Registro_referencia"].round(2).to_string(index=False))
+    print("\n--- R7. Controles prenatales por año ---")
+    print(r["Controles_prenatales"].round(2).to_string(index=False))
 
 
 def graficos(r: dict) -> dict:
