@@ -9,6 +9,10 @@
 #  S2. Cambio porcentual anual por tramos (regresión segmentada).
 #  R6. Registro y atención del parto en los departamentos de referencia.
 #  R7. Controles prenatales por año.
+#  R5. Cambio entre trienios de los índices de Wagstaff y de Erreygers.
+#  S4. Influencia de cada departamento en el índice de concentración.
+#  S10. Distribución de las madres por nivel educativo y quinquenio.
+#  S3. Modelo de edad y año en la misma muestra del modelo principal.
 #  Salidas: Complementos_revision_BPN.xlsx y el log.
 
 from itertools import combinations
@@ -20,6 +24,8 @@ import statsmodels.api as sm
 import comun_bpn as cb
 import obj1_evolucion as o1
 import obj2_desigualdades as o2
+import obj3_educacion as o3
+import obj4_concentracion as o4
 
 EXCEL = "Complementos_revision_BPN.xlsx"
 LOG = "log_05_complementos"
@@ -283,11 +289,99 @@ def controles_anual() -> pd.DataFrame:
         "media": (con["n"] * con["k"]).groupby(con["anio"]).sum() / n}).reset_index()
 
 
+# R5. Desigualdad absoluta: ¿cambiaron W y E entre trienios?
+
+def indices_absolutos(trienios: pd.DataFrame) -> pd.DataFrame:
+    """Diferencia 2022-2024 menos 2008-2010 de C, W y E (principal y
+    estandarizado por altitud y edad), con el bootstrap pareado y las semillas
+    de obj4.diferencia_trienios: las réplicas de C son las mismas."""
+    filas = []
+    for v in (o4.V_PRINCIPAL, o4.V_ESTAND):
+        nombre, col_h, col_w, col_r, _ = o4.variantes[v - 1]
+        t = [trienios[trienios["periodo"] == k].sort_values("dpto_res") for k in (1, 2)]
+        assert t[0]["dpto_res"].tolist() == t[1]["dpto_res"].tolist()
+        G = len(t[0])
+        idx = np.random.default_rng(o4.SEMILLA + 5000 + v).integers(0, G, size=(o4.REPS, G))
+        punto, rep = [], []
+        for d in t:
+            h, w, r = (d[c].to_numpy(float) for c in (col_h, col_w, col_r))
+            punto.append(o4.ic_conc(d[col_h], d[col_w], d[col_r]))
+            C_b = o4.ic_vec(h[idx], w[idx], r[idx])
+            mu_b = (w[idx] * h[idx]).sum(1) / w[idx].sum(1) / 100
+            rep.append({"C": C_b, "W": C_b / (1 - mu_b), "E": 4 * mu_b * C_b})
+        for i in ("C", "W", "E"):
+            filas.append({"variante": nombre, "indice": i, "t2008_2010": punto[0][i],
+                          "t2022_2024": punto[1][i], "dif": punto[1][i] - punto[0][i],
+                          **o4.ic_percentil(rep[1][i] - rep[0][i])})
+    return pd.DataFrame(filas)
+
+
+# S4. Influencia de cada departamento en C
+
+def influencia_departamentos(trienios: pd.DataFrame) -> pd.DataFrame:
+    """C principal de cada trienio al dejar fuera un departamento a la vez."""
+    _, col_h, col_w, col_r, _ = o4.variantes[o4.V_PRINCIPAL - 1]
+    filas = []
+    for dpto in sorted(trienios["dpto_res"].unique()):
+        sin = trienios[trienios["dpto_res"] != dpto]
+        c = [o4.ic_conc(k[col_h], k[col_w], k[col_r])["C"]
+             for k in (sin[sin["periodo"] == 1], sin[sin["periodo"] == 2])]
+        filas.append({"sin_departamento": cb.DPTO_NOM[dpto], "C_2008_2010": c[0],
+                      "C_2022_2024": c[1], "dif": c[1] - c[0]})
+    return pd.DataFrame(filas).sort_values("C_2022_2024").reset_index(drop=True)
+
+
+# S10. ¿Cuántas madres hay en cada nivel educativo?
+
+def educacion_distribucion(celdas: pd.DataFrame) -> pd.DataFrame:
+    """Por quinquenio, entre los nacidos con peso: % de madres en cada nivel
+    educativo (sobre las que tienen el dato) y % de indígenas en el nivel más
+    bajo y en el total (sobre las que tienen etnia registrada)."""
+    c = celdas[celdas["con_peso"].gt(0)]
+    c = c.assign(quinq=((c["anio"] - cb.ANIO_INI) // 5 + 1).map(o2.QUINQ_ETQ))
+    e = c[c["educ4"].notna()]
+    t = e.groupby(["quinq", "educ4"], observed=True)["con_peso"].sum().unstack("educ4")
+    d = (100 * t.div(t.sum(axis=1), axis=0)).rename(
+        columns={k: f"pct_{v.lower().replace(' ', '_')}" for k, v in cb.EDUC4_ETQ.items()})
+    d.insert(0, "madres_con_dato", t.sum(axis=1))
+    et = c[c["etnia3"].notna()]
+    ind = lambda k: 100 * (k[k["etnia3"].eq(1)].groupby("quinq")["con_peso"].sum()
+                           / k.groupby("quinq")["con_peso"].sum())
+    d["pct_indigena_nivel_mas_bajo"] = ind(et[et["educ4"].eq(1)])
+    d["pct_indigena_total"] = ind(et)
+    d.columns.name = None
+    return d.reset_index()
+
+
+# S3. El gradiente sin lugar de residencia, en la muestra del modelo principal
+
+def modelo_misma_muestra(celdas: pd.DataFrame) -> pd.DataFrame:
+    """Educación ajustada por edad y año (M1) y con altitud y efectos fijos de
+    departamento (M4 sin régimen), las dos en la muestra de M4: 2008-2024 con
+    educación, régimen y altitud conocidos."""
+    c = o3.celdas_obj3(celdas)
+    d = c[(c["anio"] >= 2008) & (c["educ4"] != 9) & (c["regimen"] != 9)
+          & (c["alt_cat"] != 9)]
+    base = [o3._dummies(d, "educ4", 4), o3._dummies(d, "edad6", 2),
+            o3._dummies(d, "anio", 2008)]
+    lugar = [o3._dummies(d, "alt_cat", 1), o3._dummies(d, "dpto_res", 5)]
+    filas = []
+    for modelo, X in [("Edad y año (muestra de M4)", base),
+                      ("Edad, año, altitud y EF de departamento", base + lugar)]:
+        for resultado, (y, n) in o3.RESULTADOS.items():
+            k = d[d[n] > 0]
+            b, se, N, G = o3._ajustar(k, y, pd.concat(X, axis=1), n)
+            filas += [{"resultado": resultado, **f} for f in
+                      o3._filas(modelo, b, se, cb.EDUC4_ETQ, "educ4", [1, 2, 3], N, G)]
+    return pd.DataFrame(filas)
+
+
 def calcular(celdas: pd.DataFrame) -> dict:
     """Tablas complementarias; cada clave es una hoja del xlsx."""
     tp = o1.tabla_parto()
     dg = o1.descomp_gestacion_conocida(tp, o1.gestacion_fina(tp))
     est = tendencia_estandarizada(celdas)
+    trienios = o4.trienio_agregar(o4.panel_obj4(celdas))
     return {"Atribucion_gestacion": atribucion_gestacion(dg),
             "Peso_por_gestacion": peso_por_gestacion(tp),
             "Tendencia_estandarizada": est,
@@ -295,7 +389,11 @@ def calcular(celdas: pd.DataFrame) -> dict:
             "Composicion_madres": composicion_madres(celdas),
             "APC_tramos": apc_tramos(celdas),
             "Registro_referencia": registro_referencia(celdas, tp),
-            "Controles_prenatales": controles_anual()}
+            "Controles_prenatales": controles_anual(),
+            "Indices_absolutos": indices_absolutos(trienios),
+            "Influencia_departamentos": influencia_departamentos(trienios),
+            "Educacion_distribucion": educacion_distribucion(celdas),
+            "Modelo_misma_muestra": modelo_misma_muestra(celdas)}
 
 
 def imprimir(r: dict) -> None:
@@ -321,6 +419,15 @@ def imprimir(r: dict) -> None:
     print(r["Registro_referencia"].round(2).to_string(index=False))
     print("\n--- R7. Controles prenatales por año ---")
     print(r["Controles_prenatales"].round(2).to_string(index=False))
+    print("\n--- R5. C, W y E: diferencia entre trienios ---")
+    print(r["Indices_absolutos"].round(4).to_string(index=False))
+    print("\n--- S4. C principal sin un departamento (extremos) ---")
+    inf = r["Influencia_departamentos"]
+    print(pd.concat([inf.head(3), inf.tail(3)]).round(3).to_string(index=False))
+    print("\n--- S10. Madres por nivel educativo y quinquenio (%) ---")
+    print(r["Educacion_distribucion"].round(2).to_string(index=False))
+    print("\n--- S3. Gradiente educativo con y sin lugar de residencia, misma muestra ---")
+    print(r["Modelo_misma_muestra"].round(3).to_string(index=False))
 
 
 def graficos(r: dict) -> dict:
