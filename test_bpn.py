@@ -130,6 +130,24 @@ def test_referencia_fija():
     assert np.allclose(m["ref"], 5.0) and m["es_ref"].tolist() == [True, False, False]
 
 
+def test_atribucion_gestacion():
+    """Las tres convenciones reparten el mismo efecto de composición."""
+    import obj1_evolucion as o1
+    from complementos import atribucion_gestacion
+    g = pd.DataFrame({"anio": [2008] * 3 + [2024] * 3,
+                      "gestacion": ["28 a 36 sem.", "37 sem.", "38 sem. y más"] * 2,
+                      "pct_nacidos": [9.0, 9.0, 82.0, 11.0, 17.0, 72.0],
+                      "pct_bpn": [54.0, 13.0, 3.0, 58.0, 18.0, 2.0]})
+    dg = o1._kitagawa(g, "gestacion", 2008, 2024).assign(subconjunto="Todos")
+    a = atribucion_gestacion(dg).set_index("gestacion")
+    # 8 puntos pasan de 38 y más (2,5 %) a la semana 37 (15,5 %): 0,08 x 13 pp
+    assert np.isclose(a.loc["37 sem.", "comp_desde_termino_pp"], 0.08 * 13.0)
+    assert np.isclose(a.loc["38 sem. y más", "comp_desde_termino_pp"], 0.0)
+    for c in ["propia", "desde_termino", "centrada"]:
+        assert np.isclose(a.loc["Total", f"aporte_{c}_pp"],
+                          a.drop("Total")[f"aporte_{c}_pp"].sum())
+
+
 if __name__ == "__main__":
     test_ic_vec_igual_ic_conc()
     print("ok: ic_vec == ic_conc")
@@ -141,4 +159,6 @@ if __name__ == "__main__":
     print("ok: referencia fija y móvil del objetivo 2")
     test_p_wild()
     print("ok: _p_wild (bootstrap wild por departamento)")
+    test_atribucion_gestacion()
+    print("ok: atribución del cambio por semanas (tres convenciones)")
     print("Todas las pruebas pasaron.")

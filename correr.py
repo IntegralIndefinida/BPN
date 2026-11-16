@@ -1,6 +1,6 @@
 """Corre los objetivos y guarda sus salidas (log, xlsx y png) en cb.SALIDAS.
 
-    python correr.py          # los 4 objetivos, en orden
+    python correr.py          # los 4 objetivos y los complementos (5), en orden
     python correr.py 2 4      # solo esos objetivos
 
 Cada módulo objN_* expone calcular(celdas) -> dict de tablas, imprimir(r)
@@ -11,13 +11,15 @@ import sys
 import matplotlib.pyplot as plt
 
 import comun_bpn as cb
+import complementos
 import obj1_evolucion
 import obj2_desigualdades
 import obj3_educacion
 import obj4_concentracion
 
 OBJETIVOS = {1: obj1_evolucion, 2: obj2_desigualdades,
-             3: obj3_educacion, 4: obj4_concentracion}
+             3: obj3_educacion, 4: obj4_concentracion,
+             5: complementos}
 
 
 def correr(numeros) -> None:

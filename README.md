@@ -35,7 +35,7 @@ Estadísticas Vitales del DANE. Los scripts producen las salidas del análisis
 
 ```
 .venv/bin/python test_bpn.py      # pruebas de la lógica central
-.venv/bin/python correr.py        # los 4 objetivos
+.venv/bin/python correr.py        # los 4 objetivos y los complementos
 .venv/bin/python correr.py 2 4    # solo los objetivos 2 y 4
 ```
 
@@ -67,6 +67,7 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 | `obj2_desigualdades.py` | Theil/MLD, RP/DP frente al promedio nacional y RP/DP/PAF frente a una referencia fija (grupo de cinco departamentos de baja prevalencia, hojas `_fija`; las principales son las ajustadas por altitud y edad, `_aj_fija`), por quinquenio y año, con IC 95 %; la referencia móvil (mínimo elegible de cada periodo) queda como sensibilidad; sensibilidad del PAF a la referencia y validación del grupo (hojas `PAF_referencias` y `Referencia_fija`); G7/G8 |
 | `obj3_educacion.py` | prevalencias por educación y régimen, Poisson M0–M5 con errores cluster dpto (principal: M4, con altitud y efectos fijos de departamento; M5 = M4 con BPN a término), RII/SII con ese ajuste por quinquenio y cotas extremas por educación faltante; sensibilidad del gradiente (sin régimen, educación faltante como categoría, paridad, etnia y área), tendencia del RII con bootstrap wild por departamento y controles con la semana 37, % sin dato por año, G9/G10 |
 | `obj4_concentracion.py` | estandarización indirecta por altitud y edad, índices C/W/E por regresión conveniente (Kakwani), 11 variantes (una sin Chocó, La Guajira y Cesar), bootstrap por departamento, trienios 2008-2010 vs 2022-2024 y vs 2019-2021 (antes del quiebre de registro de 2022) con bootstrap pareado, curvas G3–G6/G11, G2 |
+| `complementos.py` | análisis pedidos en la revisión por pares (objetivo `5` de `correr.py`): reparto del efecto de composición de Kitagawa por semanas con tres convenciones y distribución del peso dentro de cada grupo de semanas; salida `Complementos_revision_BPN.xlsx` y `log_05_complementos` |
 
 ## Datos y caché
 
