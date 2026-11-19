@@ -13,6 +13,8 @@
 #  S4. Influencia de cada departamento en el índice de concentración.
 #  S10. Distribución de las madres por nivel educativo y quinquenio.
 #  S3. Modelo de edad y año en la misma muestra del modelo principal.
+#  S5. Efecto de la altitud con área de residencia, en forma continua y
+#      frente a lo que predice un desplazamiento de 102 g por 1.000 m.
 #  Salidas: Complementos_revision_BPN.xlsx y el log.
 
 from itertools import combinations
@@ -376,6 +378,84 @@ def modelo_misma_muestra(celdas: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(filas)
 
 
+# S5. Sensibilidad del efecto de la altitud: área de residencia, altitud
+#     continua y lo que predice un desplazamiento de ~102 g por 1.000 m
+#     (Jensen & Moore 1997). Misma muestra en los cuatro modelos.
+
+G_POR_KM = 102.0                       # g por 1.000 m (Jensen & Moore 1997)
+LIM_PESO = [0, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000]   # 8 grupos del DANE
+
+
+def _poisson_fe(k: pd.DataFrame, cat: list[str], cont: list[str]):
+    X = pd.concat([pd.get_dummies(k[c].astype(int), prefix=c, dtype=float, drop_first=True)
+                   for c in [*cat, "anio", "dpto_res"]] + [k[cont]], axis=1)
+    return sm.GLM(k["bpn_n"], sm.add_constant(X), family=sm.families.Poisson(),
+                  offset=np.log(k["con_peso"])).fit(
+        cov_type="cluster", cov_kwds={"groups": k["dpto_res"].to_numpy()})
+
+
+def prevalencia_desplazada(pct_grupos, delta_g: float) -> float:
+    """% bajo 2.500 g si toda la distribución baja delta_g gramos.
+    pct_grupos: % en los 8 grupos de LIM_PESO; densidad uniforme dentro de
+    cada grupo (shortcut: aproximación por intervalos, sin gramos en la fuente)."""
+    p = np.asarray(pct_grupos, float)
+    cdf = np.concatenate([[0.0], np.cumsum(p)])
+    return float(np.interp(2500 + delta_g, LIM_PESO, cdf))
+
+
+def altitud_sensibilidad(celdas: pd.DataFrame) -> pd.DataFrame:
+    d = celdas[celdas["dpto_res"].gt(0) & celdas["alt_cat"].notna()
+               & celdas["edad6"].notna() & celdas["area2"].notna()]
+    d = d.assign(alt_km=d["altitud_m"] / 1000)
+    llaves = ["anio", "dpto_res", "cod_mpio", "alt_cat", "edad6", "area2"]
+    k = d.groupby(llaves, as_index=False, observed=True).agg(
+        con_peso=("con_peso", "sum"), bpn_n=("bpn_n", "sum"),
+        alt_km=("alt_km", "first"))
+    k = k[k["con_peso"] > 0]
+    # Diferencia de altitud media (ponderada) entre >=2.500 m y <500 m
+    w = k.groupby("alt_cat").apply(lambda g: np.average(g["alt_km"], weights=g["con_peso"]),
+                                   include_groups=False)
+    dif_km = float(w.loc[6] - w.loc[1])
+    filas = []
+    for nombre, cat, cont in [("Categorías (como en la estandarización)", ["alt_cat", "edad6"], []),
+                              ("Categorías + área de residencia", ["alt_cat", "edad6", "area2"], []),
+                              ("Altitud continua", ["edad6"], ["alt_km"]),
+                              ("Altitud continua + área de residencia", ["edad6", "area2"], ["alt_km"])]:
+        r = _poisson_fe(k, cat, cont)
+        b, se = (r.params["alt_cat_6"], r.bse["alt_cat_6"]) if not cont else \
+                (r.params["alt_km"] * dif_km, r.bse["alt_km"] * dif_km)
+        filas.append({"modelo": nombre, "rp_2500_vs_500": np.exp(b),
+                      "li": np.exp(b - 1.96 * se), "ls": np.exp(b + 1.96 * se),
+                      "rp_por_1000m": np.exp(r.params["alt_km"]) if cont else np.nan,
+                      "rp_area_rural": np.exp(r.params["area2_2"]) if "area2" in cat else np.nan})
+    # Predicción con un desplazamiento de toda la distribución de <500 m
+    pg = cb.conteos(["peso_grupo", "mpio_residencia"])
+    pg = pg.assign(cod_mpio=pd.to_numeric(pg["mpio_residencia"].astype(str), errors="coerce"))
+    alt = pd.read_csv(cb.ALTITUD_CSV, usecols=["cod_mpio", "altitud_m"])
+    pg = pg.merge(alt, on="cod_mpio", how="inner")
+    pg["alt_cat"] = np.minimum(1 + np.floor(pg["altitud_m"] / 500), 6)
+    pg["g"] = pg["peso_grupo"].astype(object).map(o1._MAP_PESO)    # sin dato -> NaN
+    dist = (pg.dropna(subset="g").groupby(["alt_cat", "g"])["n"].sum()
+            .unstack("g").sort_index(axis=1))
+    dist = dist.div(dist.sum(axis=1), axis=0) * 100
+    p0, p6 = float(dist.loc[1].iloc[:4].sum()), float(dist.loc[6].iloc[:4].sum())
+    delta = G_POR_KM * dif_km
+    p1 = dist.loc[1].to_numpy()
+    pred = prevalencia_desplazada(p1, delta)
+    # Cota baja: densidad en 2.500 g = promedio de los dos grupos vecinos
+    pred_baja = p0 + delta * (p1[3] + p1[4]) / 2 / 500
+    for etq, v in [("densidad uniforme en 2.500-2.999 g", pred),
+                   ("densidad en 2.500 g promedio de los grupos vecinos", pred_baja)]:
+        filas.append({"modelo": f"Predicción: <500 m desplazada {delta:.0f} g ({etq})",
+                      "rp_2500_vs_500": v / p0, "li": np.nan, "ls": np.nan,
+                      "rp_por_1000m": np.nan, "rp_area_rural": np.nan})
+    filas.append({"modelo": "Observado sin ajuste (>=2.500 m / <500 m)",
+                  "rp_2500_vs_500": p6 / p0, "li": np.nan, "ls": np.nan,
+                  "rp_por_1000m": np.nan, "rp_area_rural": np.nan})
+    out = pd.DataFrame(filas)
+    return out.assign(dif_altitud_km=dif_km, bpn_500=p0, bpn_2500=p6)
+
+
 def calcular(celdas: pd.DataFrame) -> dict:
     """Tablas complementarias; cada clave es una hoja del xlsx."""
     tp = o1.tabla_parto()
@@ -393,7 +473,8 @@ def calcular(celdas: pd.DataFrame) -> dict:
             "Indices_absolutos": indices_absolutos(trienios),
             "Influencia_departamentos": influencia_departamentos(trienios),
             "Educacion_distribucion": educacion_distribucion(celdas),
-            "Modelo_misma_muestra": modelo_misma_muestra(celdas)}
+            "Modelo_misma_muestra": modelo_misma_muestra(celdas),
+            "Altitud_sensibilidad": altitud_sensibilidad(celdas)}
 
 
 def imprimir(r: dict) -> None:
@@ -428,6 +509,8 @@ def imprimir(r: dict) -> None:
     print(r["Educacion_distribucion"].round(2).to_string(index=False))
     print("\n--- S3. Gradiente educativo con y sin lugar de residencia, misma muestra ---")
     print(r["Modelo_misma_muestra"].round(3).to_string(index=False))
+    print("\n--- S5. Efecto de la altitud: área, forma continua y predicción por desplazamiento ---")
+    print(r["Altitud_sensibilidad"].round(3).to_string(index=False))
 
 
 def graficos(r: dict) -> dict:

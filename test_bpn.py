@@ -7,6 +7,7 @@
 #  3. _armonizar: definición de BPN y BPN a término sobre datos sintéticos
 #  4. _p_wild: el bootstrap wild distingue un efecto real de ninguno
 #  5. referencia fija del objetivo 2: códigos de DPTOS_REF y su prevalencia
+#  6. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -148,6 +149,15 @@ def test_atribucion_gestacion():
                           a.drop("Total")[f"aporte_{c}_pp"].sum())
 
 
+def test_prevalencia_desplazada():
+    """Con 10 % en 2.000-2.499 y 50 % en 2.500-2.999, bajar 100 g suma 10 pp."""
+    from complementos import prevalencia_desplazada
+    pct = [0, 0, 0, 10, 50, 30, 10, 0]
+    assert np.isclose(prevalencia_desplazada(pct, 0), 10.0)
+    assert np.isclose(prevalencia_desplazada(pct, 100), 20.0)
+    assert np.isclose(prevalencia_desplazada(pct, 500), 60.0)
+
+
 if __name__ == "__main__":
     test_ic_vec_igual_ic_conc()
     print("ok: ic_vec == ic_conc")
@@ -161,4 +171,6 @@ if __name__ == "__main__":
     print("ok: _p_wild (bootstrap wild por departamento)")
     test_atribucion_gestacion()
     print("ok: atribución del cambio por semanas (tres convenciones)")
+    test_prevalencia_desplazada()
+    print("ok: prevalencia con la distribución del peso desplazada")
     print("Todas las pruebas pasaron.")
