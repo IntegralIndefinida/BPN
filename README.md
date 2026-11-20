@@ -42,8 +42,9 @@ Estadísticas Vitales del DANE. Los scripts producen las salidas del análisis
 ```
 
 `correr.py` carga las celdas una vez y, por objetivo, escribe el log, el xlsx
-y los png. La notebook `sintesis.ipynb` recalcula todo con los mismos módulos
-y muestra tablas y gráficos junto al texto del análisis.
+y los png. La notebook `sintesis.ipynb` recalcula los 4 objetivos y los
+complementos con los mismos módulos y muestra tablas y gráficos junto al
+texto del análisis.
 
 ## Diseño modular
 
@@ -96,8 +97,8 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 
 - `Objetivo1_Evolucion_BPN.xlsx`, `Objetivo2_Desigualdades_RT_DT.xlsx`,
   `Objetivo3_Educacion_Regimen_BPN.xlsx`,
-  `Objetivo4_Indice_Concentracion_BPN.xlsx`
-- `G1`…`G15` (PNG, 300 dpi) y `log_01…log_04` (log de cada corrida,
+  `Objetivo4_Indice_Concentracion_BPN.xlsx`, `Complementos_revision_BPN.xlsx`
+- `G1`…`G15` (PNG, 300 dpi) y `log_01…log_05` (log de cada corrida,
   mismo contenido que la consola).
 
 ## Notas metodológicas
