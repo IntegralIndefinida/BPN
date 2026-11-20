@@ -9,7 +9,9 @@
 #  5. referencia fija del objetivo 2: códigos de DPTOS_REF y su prevalencia
 #  6. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
 #  7. conteos: sin años explícitos usa 2005-2024 (no 2025)
+#  8. rii_sii: ajuste de M4, con régimen (2008-2024)
 
+import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -171,6 +173,24 @@ def test_conteos_anios():
     assert pedidos == [list(range(2005, 2025))]
 
 
+def test_rii_ajuste_m4():
+    """El RII/SII lleva el ajuste de M4: si el BPN depende solo del régimen y
+    el subsidiado se concentra en la educación baja, RII = 1 y SII = 0 (sin
+    régimen saldrían mayores). Y ningún periodo empieza antes de 2008."""
+    import obj3_educacion as o3
+    d = pd.DataFrame([{"anio": a, "dpto_res": dp, "educ4": e, "regimen": r, "edad6": 2,
+                       "alt_cat": 1, "n": 100.0 * ((5 - e) if r == 2 else e),
+                       "casos": 5.0 * r * ((5 - e) if r == 2 else e)}
+                      for a in (2008, 2009) for dp in (5, 8, 11)
+                      for e in (1, 2, 3, 4) for r in (1, 2)])
+    d = d.merge(o3.ridit_educacion(d), on=["anio", "educ4"])
+    with warnings.catch_warnings():          # el ajuste es exacto a propósito
+        warnings.simplefilter("ignore")
+        t = o3.rii_sii(d, 2008, 2009, "BPN").set_index("indice")["valor"]
+    assert np.isclose(t["RII"], 1) and np.isclose(t["SII (pp)"], 0, atol=1e-8), t
+    assert min(a0 for a0, _ in o3.PERIODOS) >= 2008
+
+
 if __name__ == "__main__":
     test_ic_vec_igual_ic_conc()
     print("ok: ic_vec == ic_conc")
@@ -188,4 +208,6 @@ if __name__ == "__main__":
     print("ok: prevalencia con la distribución del peso desplazada")
     test_conteos_anios()
     print("ok: conteos usa 2005-2024 por defecto")
+    test_rii_ajuste_m4()
+    print("ok: RII/SII con el ajuste de M4 (régimen, 2008-2024)")
     print("Todas las pruebas pasaron.")

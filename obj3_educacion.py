@@ -6,13 +6,15 @@
 #      M4 (edad, año, altitud y efectos fijos de departamento); M5 repite ese
 #      ajuste con el BPN a término en partos únicos (resultado secundario).
 #   C. Índice relativo (RII) y de la pendiente (SII) por educación con ridit,
-#      con el ajuste de M4, para los dos resultados y por quinquenio; con
-#      cotas extremas para la educación faltante (todas al nivel más bajo o
-#      al más alto) y el % faltante por departamento.
+#      con el ajuste de M4 (incluido el régimen, así que 2008-2024), para los
+#      dos resultados y por quinquenio (el primero, 2008-2009); con cotas
+#      extremas para la educación faltante (todas al nivel más bajo o al más
+#      alto) y el % faltante por departamento.
 #   D. Sensibilidad del gradiente: sin ajuste por régimen, con la educación
 #      faltante como categoría y con paridad, etnia y área de residencia.
-#   E. Tendencia del RII (interacción ridit x quinquenio y por década) con
-#      bootstrap wild por departamento, y controles con la semana 37.
+#   E. Tendencia del RII (interacción ridit x quinquenio y por década, con el
+#      ajuste de M4, 2008-2024) con bootstrap wild por departamento, y
+#      controles con la semana 37.
 #  No se ajusta por gestación, controles prenatales ni tipo de parto
 #  (mediadores, ver nota técnica del análisis).
 #
@@ -111,6 +113,15 @@ def _ajustar(df: pd.DataFrame, y: str, X: pd.DataFrame, expo: str):
     return dict(res.params), dict(res.bse), res.nobs, df["dpto_res"].nunique()
 
 
+def _controles_m4(d: pd.DataFrame) -> list[pd.DataFrame]:
+    """Controles del modelo principal (M4), también para el RII/SII y su
+    tendencia: régimen, edad, año, altitud y efectos fijos de departamento.
+    `d` sin régimen faltante, así que empieza en 2008."""
+    return [_dummies(d, "regimen", 1), _dummies(d, "edad6", 2),
+            _dummies(d, "anio", int(d["anio"].min())),
+            _dummies(d, "alt_cat", 1), _dummies(d, "dpto_res", 5)]
+
+
 def _filas(modelo: str, b: dict, se: dict, etqs: dict, var: str, niveles,
            N: float, G: int) -> list[dict]:
     """guardar_rp del análisis: exp(b), IC y p para los niveles pedidos."""
@@ -172,9 +183,7 @@ def razones_prevalencia(celdas: pd.DataFrame) -> pd.DataFrame:
     # Sin altitud ni departamento, el gradiente educativo sale confundido: las
     # madres más educadas viven más en Bogotá y el altiplano, donde hay más BPN.
     da = dm[dm["alt_cat"] != 9]
-    X4 = pd.concat([_dummies(da, "educ4", 4), _dummies(da, "regimen", 1),
-                    _dummies(da, "edad6", 2), _dummies(da, "anio", 2008),
-                    _dummies(da, "alt_cat", 1), _dummies(da, "dpto_res", 5)], axis=1)
+    X4 = pd.concat([_dummies(da, "educ4", 4), *_controles_m4(da)], axis=1)
     b, se, N, G = _ajustar(da, "casos", X4, "n")
     filas += _filas("M4 M3 + altitud + EF departamento", b, se, cb.EDUC4_ETQ,
                      "educ4", [1, 2, 3], N, G)
@@ -207,22 +216,20 @@ def ridit_educacion(celdas: pd.DataFrame) -> pd.DataFrame:
 # "A término": 38 semanas y más en partos únicos, con T_GES (los 20 años)
 RESULTADOS = {"BPN": ("casos", "n"),
               "BPN a término (únicos >=38 sem.)": ("casos_term", "n_term")}
-PERIODOS = [(2005, 2024), (2005, 2009), (2010, 2014), (2015, 2019), (2020, 2024)]
+# El ajuste de M4 incluye el régimen, comparable desde 2008: el RII empieza ahí
+PERIODOS = [(2008, 2024), (2008, 2009), (2010, 2014), (2015, 2019), (2020, 2024)]
 
 
 def rii_sii(celdas: pd.DataFrame, a0: int, a1: int, resultado: str) -> pd.DataFrame:
     """RII: Poisson de casos frente al ridit (exposición n, cluster dpto).
     SII: regresión lineal ponderada por n de la prevalencia de la celda, en
-    puntos porcentuales. Mismo ajuste que el modelo principal (M4): edad, año,
-    altitud del municipio y efectos fijos de departamento."""
+    puntos porcentuales. Mismo ajuste que el modelo principal (M4): régimen,
+    edad, año, altitud del municipio y efectos fijos de departamento."""
     y, n = RESULTADOS[resultado]
-    d = celdas[celdas["anio"].between(a0, a1) & (celdas["alt_cat"] != 9)
-               & (celdas[n] > 0)]
-    X = sm.add_constant(pd.concat([d["ridit"].rename("ridit"),
-                                   _dummies(d, "edad6", 2), _dummies(d, "anio", a0),
-                                   _dummies(d, "alt_cat", 1),
-                                   _dummies(d, "dpto_res", 5)], axis=1).astype(float),
-                        has_constant="add")
+    d = celdas[celdas["anio"].between(a0, a1) & (celdas["regimen"] != 9)
+               & (celdas["alt_cat"] != 9) & (celdas[n] > 0)]
+    X = sm.add_constant(pd.concat([d["ridit"].rename("ridit"), *_controles_m4(d)],
+                                  axis=1).astype(float), has_constant="add")
     grupos = {"groups": d["dpto_res"].to_numpy(),
               "use_correction": True, "df_correction": True}
     filas = []
@@ -378,9 +385,9 @@ def _p_wild(d: pd.DataFrame, y: str, n: str, X: pd.DataFrame, nulos: list[str],
 # con T_GES_AGRU_CIE): si la ampliación a término se debiera a quién sale del
 # denominador de 38 semanas y más, no aparecería al contar desde la semana 37.
 RESULTADOS_TEND = {
-    "BPN": ("casos", "n", "Peso < 2.500 g entre los nacidos con peso; 2005-2024"),
+    "BPN": ("casos", "n", "Peso < 2.500 g entre los nacidos con peso; 2008-2024"),
     TERMINO: ("casos_term", "n_term",
-              "Peso < 2.500 g en partos únicos de 38 semanas y más (T_GES); 2005-2024"),
+              "Peso < 2.500 g en partos únicos de 38 semanas y más (T_GES); 2008-2024"),
     "BPN a término, años con T_GES_AGRU_CIE": (
         "casos_term_cie", "n_term_cie",
         "Igual que el anterior, solo en los años en que se distingue la semana 37"),
@@ -396,7 +403,8 @@ RESULTADOS_TEND = {
 
 def rii_tendencia(c: pd.DataFrame) -> pd.DataFrame:
     """¿Se amplía el gradiente educativo? Por resultado, dos Poisson con el
-    ajuste del RII (edad, año, altitud, efectos fijos de departamento):
+    ajuste de M4 (régimen, edad, año, altitud, efectos fijos de departamento),
+    desde 2008:
     ridit x quinquenio (RII del primer quinquenio y razón de cada uno frente a
     él, con prueba conjunta) y ridit x década (cuánto se multiplica el RII
     cada diez años). IC 95 % con la covarianza agrupada y t de G-1 grados de
@@ -405,10 +413,9 @@ def rii_tendencia(c: pd.DataFrame) -> pd.DataFrame:
     d0 = c[c["educ4"] != 9].merge(ridit_educacion(c), on=["anio", "educ4"])
     filas = []
     for resultado, (y, n, definicion) in RESULTADOS_TEND.items():
-        d = d0[(d0["alt_cat"] != 9) & (d0[n] > 0)]
+        d = d0[(d0["regimen"] != 9) & (d0["alt_cat"] != 9) & (d0[n] > 0)]
         a0 = int(d["anio"].min())
-        base = [_dummies(d, "edad6", 2), _dummies(d, "anio", a0),
-                _dummies(d, "alt_cat", 1), _dummies(d, "dpto_res", 5)]
+        base = _controles_m4(d)
         quinq = 1 + (d["anio"] - 2005) // 5
         q0 = int(quinq.min())
         inter = pd.DataFrame({f"ridit_q{q}": d["ridit"] * (quinq == q)
@@ -425,7 +432,7 @@ def rii_tendencia(c: pd.DataFrame) -> pd.DataFrame:
 
         Xq = pd.concat([d["ridit"], inter, *base], axis=1)
         b, se, _, _ = _ajustar(d, y, Xq, n)
-        etq = {q: f"{2000 + 5 * q}-{2004 + 5 * q}" for q in range(1, 5)}
+        etq = {q: f"{max(2000 + 5 * q, a0)}-{2004 + 5 * q}" for q in range(1, 5)}
         fila(f"RII {etq[q0]}", b["ridit"], se["ridit"], np.nan)
         p_conj = _p_wild(d, y, n, Xq, list(inter.columns))
         for col in inter.columns:
