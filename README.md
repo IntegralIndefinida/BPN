@@ -87,7 +87,8 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
   el módulo, se recalculan todas las celdas. El registro de cargas queda en
   `procesados/control_carga.csv`. Con `refrescar=True` se fuerza el recálculo.
 - La imputación de altitud (media del departamento ponderada por nacimientos)
-  se hace sobre la serie completa, después de unir los años.
+  usa siempre la serie completa 2005-2024, después de unir los años, también
+  cuando `cargar_celdas` recibe menos años.
 
 ## Salidas
 

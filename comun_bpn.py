@@ -242,19 +242,20 @@ def _armonizar(anio: int) -> pd.DataFrame:
     return celdas
 
 
-def _imputar_altitud(celdas: pd.DataFrame) -> pd.DataFrame:
-    """Imputa la altitud con la media del departamento (pooled 2005-2024).
+def _imputar_altitud(celdas: pd.DataFrame, ref: pd.DataFrame) -> pd.DataFrame:
+    """Imputa la altitud con la media del departamento en `ref` (las celdas
+    2005-2024 sin imputar).
 
     Imputa los faltantes con la media departamental y crea categorías de
     altitud de 500 metros, con la última categoría abierta.
     La media del dpto pondera por nacimientos: Σ n·alt / Σ n entre las celdas
     del dpto con altitud conocida, sobre toda la serie.
     """
-    con_alt = celdas["altitud_m"].notna()
-    num = (celdas["n"] * celdas["altitud_m"]).where(con_alt, 0.0)
-    den = celdas["n"].where(con_alt, 0.0)
-    media = (num.groupby(celdas["dpto_res"]).sum()
-             / den.groupby(celdas["dpto_res"]).sum())
+    con_alt = ref["altitud_m"].notna()
+    num = (ref["n"] * ref["altitud_m"]).where(con_alt, 0.0)
+    den = ref["n"].where(con_alt, 0.0)
+    media = (num.groupby(ref["dpto_res"]).sum()
+             / den.groupby(ref["dpto_res"]).sum())
 
     imputada = celdas["altitud_m"].isna() & celdas["dpto_res"].gt(0)
     celdas["altitud_m"] = celdas["altitud_m"].where(
@@ -287,11 +288,18 @@ def cargar_celdas(anios=None, refrescar: bool = False) -> pd.DataFrame:
     """Celdas 2005-2024 (o los años pedidos), con caché parquet por año.
 
     Devuelve un DataFrame con las llaves de _LLAVES, alt_cat y las cuentas
-    de _CUENTAS.
+    de _CUENTAS. La altitud faltante se imputa siempre con las medias
+    departamentales de 2005-2024, aunque se pidan menos años.
     """
-    if anios is None:
-        anios = range(ANIO_INI, ANIO_FIN + 1)
-    anios = list(anios)
+    completo = list(range(ANIO_INI, ANIO_FIN + 1))
+    anios = completo if anios is None else list(anios)
+    celdas = _celdas_crudas(anios, refrescar)
+    ref = celdas if anios == completo else _celdas_crudas(completo, False)
+    return _imputar_altitud(celdas, ref)
+
+
+def _celdas_crudas(anios: list[int], refrescar: bool) -> pd.DataFrame:
+    """Celdas de los años pedidos, sin imputar la altitud (caché por año)."""
     SALIDAS.mkdir(parents=True, exist_ok=True)
     carpeta = PROCESADOS / "celdas"
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -332,10 +340,7 @@ def cargar_celdas(anios=None, refrescar: bool = False) -> pd.DataFrame:
         reg_final = pd.concat([viejos, reg_nuevo], ignore_index=True)
     reg_final.sort_values("anio").to_csv(control, index=False)
 
-    celdas = pd.concat(partes, ignore_index=True)
-    # La imputación de altitud depende de TODOS los años a la vez (como el
-    # análisis, que apila primero la base completa): se resuelve aquí.
-    return _imputar_altitud(celdas)
+    return pd.concat(partes, ignore_index=True)
 
 
 # 4. FRECUENCIAS que no salen de las celdas (dd.eevv.serie_conteos)
