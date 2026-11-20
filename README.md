@@ -21,13 +21,15 @@ Estadísticas Vitales del DANE. Los scripts producen las salidas del análisis
   .venv/bin/pip install -r requirements.txt
   ```
 
-- Los microdatos de nacimientos 2005-2025 y de defunciones fetales,
+- Los microdatos de nacimientos 2005-2024 y de defunciones fetales,
   descargados una vez con `dane-data` (unos 1,6 GB de ZIP; quedan en
   `~/dane_data_datos`, y `dd.eevv.available()` los lista):
 
   ```
-  .venv/bin/python -c "import dane_data as dd; dd.eevv.download(range(2005, 2026), tipos=['nacimientos', 'fetales'])"
+  .venv/bin/python -c "import dane_data as dd; dd.eevv.download(range(2005, 2025), tipos=['nacimientos', 'fetales'])"
   ```
+
+  2025 no se usa: la base del DANE está incompleta.
 - Insumos en `datos/` (altitud por municipio e IPM departamental; fuentes en
   `datos/README.md`).
 
@@ -63,7 +65,7 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 | `correr.py` | corre los objetivos y guarda log, xlsx y png |
 | `sintesis.ipynb` | síntesis del análisis: recalcula y muestra tablas y gráficos |
 | `comun_bpn.py` | rutas, etiquetas, carga con `dd.eevv`, celdas de conteos, imputación de altitud, caché, helpers (Wilson, APC Poisson, Excel, gráficos, log) |
-| `obj1_evolucion.py` | prevalencia nacional (cruda y estandarizada), APC (nacional y por subconjunto de registros: con residencia conocida, sin Chocó, La Guajira y Cesar), departamentos, calidad del registro del peso, flujo de registros según la fuente del certificado (hojas `Flujo_registros` y `RNEC_por_ocurrencia`) y origen del faltante (hoja `Faltante_peso_origen`), sexo, distribución del peso, descomposición de la tendencia por semanas de gestación (Kitagawa), corrimiento hacia 28-37 semanas (pretérmino y semana 37 por separado, por tipo de parto, paridad, educación, régimen y departamento, prueba con el peso y defunciones fetales), migración (madres nacidas en Venezuela, 2024 y 2025 preliminar: cota de su aporte al BPN, RP cruda y ajustada, departamentos, madres no aseguradas 2018-2024 y alza antes y después de 2015), G1 y G12–G15 |
+| `obj1_evolucion.py` | prevalencia nacional (cruda y estandarizada), APC (nacional y por subconjunto de registros: con residencia conocida, sin Chocó, La Guajira y Cesar), departamentos, calidad del registro del peso, flujo de registros según la fuente del certificado (hojas `Flujo_registros` y `RNEC_por_ocurrencia`) y origen del faltante (hoja `Faltante_peso_origen`), sexo, distribución del peso, descomposición de la tendencia por semanas de gestación (Kitagawa), corrimiento hacia 28-37 semanas (pretérmino y semana 37 por separado, por tipo de parto, paridad, educación, régimen y departamento, prueba con el peso y defunciones fetales), migración (madres nacidas en Venezuela, 2024: cota de su aporte al BPN, RP cruda y ajustada, departamentos, madres no aseguradas 2018-2024 y alza antes y después de 2015), G1 y G12–G15 |
 | `obj2_desigualdades.py` | Theil/MLD, RP/DP frente al promedio nacional y RP/DP/PAF frente a una referencia fija (grupo de cinco departamentos de baja prevalencia, hojas `_fija`; las principales son las ajustadas por altitud y edad, `_aj_fija`), por quinquenio y año, con IC 95 %; la referencia móvil (mínimo elegible de cada periodo) queda como sensibilidad; sensibilidad del PAF a la referencia y validación del grupo (hojas `PAF_referencias` y `Referencia_fija`); G7/G8 |
 | `obj3_educacion.py` | prevalencias por educación y régimen, Poisson M0–M5 con errores cluster dpto (principal: M4, con altitud y efectos fijos de departamento; M5 = M4 con BPN a término), RII/SII con ese ajuste por quinquenio y cotas extremas por educación faltante; sensibilidad del gradiente (sin régimen, educación faltante como categoría, paridad, etnia y área), tendencia del RII con bootstrap wild por departamento y controles con la semana 37, % sin dato por año, G9/G10 |
 | `obj4_concentracion.py` | estandarización indirecta por altitud y edad, índices C/W/E por regresión conveniente (Kakwani), 11 variantes (una sin Chocó, La Guajira y Cesar), bootstrap por departamento, trienios 2008-2010 vs 2022-2024 y vs 2019-2021 (antes del quiebre de registro de 2022) con bootstrap pareado, curvas G3–G6/G11, G2 |
@@ -134,9 +136,8 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
   microdatos públicos no se puede comprobar si duplican certificados médicos.
 - Migración: `CODPAISNACMAD` (país de nacimiento de la madre, códigos M49;
   862 = Venezuela) existe desde 2024. Es país de nacimiento, no nacionalidad.
-  El archivo de 2025 es preliminar y solo se usa como réplica en las hojas
-  `Migracion_*`; no entra a ninguna serie. Las limitaciones están en la hoja
-  `Migracion_notas`.
+  La base de 2025 está incompleta y no se usa. Las limitaciones están en la
+  hoja `Migracion_notas`.
 - Semanas de gestación: `T_GES` agrupa 28-37 semanas. La semana 37 se separa
   del pretérmino (28-36) cruzándola con `T_GES_AGRU_CIE` (`prematuro` en
   `dane-data`), que falta en 2005-2007, 2012, 2013 y 2020.

@@ -721,12 +721,12 @@ def grafico_distribucion(dist: pd.DataFrame):
 
 # C10. Migración: madres nacidas en Venezuela
 # CODPAISNACMAD (país de nacimiento de la madre, códigos M49) existe desde
-# 2024; el archivo de 2025 es preliminar y solo se usa aquí, como réplica. Es
+# 2024 (la base de 2025 está incompleta y no se usa). Es
 # país de nacimiento, no nacionalidad (los microdatos no la traen): incluye a
 # colombianas retornadas nacidas en Venezuela. Los recuperados de la
 # Registraduría no traen país: quedan en "Sin dato" y fuera de las tasas.
 
-ANIOS_PAIS = (2024, 2025)
+ANIOS_PAIS = (2024,)
 _PAISES = ["Colombia", "Venezuela", "Otro país", "Sin dato"]
 
 
@@ -876,8 +876,7 @@ NOTAS_MIGRACION = pd.DataFrame([
     ("Definición", "«Madres nacidas en Venezuela»: país de nacimiento (CODPAISNACMAD = 862, "
      "códigos M49), no nacionalidad; los microdatos no traen nacionalidad, así que incluye a "
      "colombianas retornadas nacidas allá."),
-    ("Definición", "La variable existe desde 2024. 2025 es preliminar: se usa como réplica y "
-     "no entra a ninguna serie."),
+    ("Definición", "La variable existe desde 2024. La base de 2025 está incompleta y no se usa."),
     ("Denominadores", "Los recuperados del cruce con la Registraduría (RNEC) no traen país ni "
      "peso: están en «Sin dato» y fuera de todas las tasas. «Sin dato» = RNEC + certificados "
      "sin país."),
@@ -1040,7 +1039,7 @@ def imprimir(r: dict) -> None:
     print(r["Descomp_corrimiento"].round(2).to_string(index=False))
     print("\nDefunciones fetales de 28 semanas y más:")
     print(r["Fetales_gestacion"].round(2).to_string(index=False))
-    print("\n--- C10. Migración: madres nacidas en Venezuela (2025 es preliminar) ---")
+    print("\n--- C10. Migración: madres nacidas en Venezuela (2024) ---")
     print(r["Migracion_pais"].round(2).to_string(index=False))
     print("\nCota del aporte al BPN nacional y razón de prevalencias:")
     print(r["Migracion_cota"].round(3).T.to_string(header=False))
