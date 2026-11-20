@@ -8,6 +8,7 @@
 #  4. _p_wild: el bootstrap wild distingue un efecto real de ninguno
 #  5. referencia fija del objetivo 2: códigos de DPTOS_REF y su prevalencia
 #  6. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
+#  7. conteos: sin años explícitos usa 2005-2024 (no 2025)
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -158,6 +159,18 @@ def test_prevalencia_desplazada():
     assert np.isclose(prevalencia_desplazada(pct, 500), 60.0)
 
 
+def test_conteos_anios():
+    """Sin años explícitos (como en S5), conteos pide 2005-2024: 2025 no se usa."""
+    pedidos = []
+    original = cb.dd.eevv.serie_conteos
+    cb.dd.eevv.serie_conteos = lambda anios, **k: pedidos.append(list(anios))
+    try:
+        cb.conteos(["peso_grupo", "mpio_residencia"])
+    finally:
+        cb.dd.eevv.serie_conteos = original
+    assert pedidos == [list(range(2005, 2025))]
+
+
 if __name__ == "__main__":
     test_ic_vec_igual_ic_conc()
     print("ok: ic_vec == ic_conc")
@@ -173,4 +186,6 @@ if __name__ == "__main__":
     print("ok: atribución del cambio por semanas (tres convenciones)")
     test_prevalencia_desplazada()
     print("ok: prevalencia con la distribución del peso desplazada")
+    test_conteos_anios()
+    print("ok: conteos usa 2005-2024 por defecto")
     print("Todas las pruebas pasaron.")

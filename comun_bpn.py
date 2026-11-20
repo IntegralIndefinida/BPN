@@ -342,6 +342,8 @@ def cargar_celdas(anios=None, refrescar: bool = False) -> pd.DataFrame:
 
 def conteos(por, anios=None, dropna: bool = True) -> pd.DataFrame:
     """Conteos de nacimientos por año y las columnas `por` (serie_conteos)."""
+    if anios is None:   # serie_conteos usaría todo lo descargado (2025 incompleto)
+        anios = list(range(ANIO_INI, ANIO_FIN + 1))
     return dd.eevv.serie_conteos(anios, tipo="nacimientos", por=por, dropna=dropna)
 
 
