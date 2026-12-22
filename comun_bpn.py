@@ -242,20 +242,17 @@ def _armonizar(anio: int) -> pd.DataFrame:
     return celdas
 
 
-def _imputar_altitud(celdas: pd.DataFrame, ref: pd.DataFrame) -> pd.DataFrame:
-    """Imputa la altitud con la media del departamento en `ref` (las celdas
-    2005-2024 sin imputar).
-
-    Imputa los faltantes con la media departamental y crea categorías de
+def _imputar_altitud(celdas: pd.DataFrame) -> pd.DataFrame:
+    """Imputa los faltantes con la media departamental y crea categorías de
     altitud de 500 metros, con la última categoría abierta.
     La media del dpto pondera por nacimientos: Σ n·alt / Σ n entre las celdas
     del dpto con altitud conocida, sobre toda la serie.
     """
-    con_alt = ref["altitud_m"].notna()
-    num = (ref["n"] * ref["altitud_m"]).where(con_alt, 0.0)
-    den = ref["n"].where(con_alt, 0.0)
-    media = (num.groupby(ref["dpto_res"]).sum()
-             / den.groupby(ref["dpto_res"]).sum())
+    con_alt = celdas["altitud_m"].notna()
+    num = (celdas["n"] * celdas["altitud_m"]).where(con_alt, 0.0)
+    den = celdas["n"].where(con_alt, 0.0)
+    media = (num.groupby(celdas["dpto_res"]).sum()
+             / den.groupby(celdas["dpto_res"]).sum())
 
     imputada = celdas["altitud_m"].isna() & celdas["dpto_res"].gt(0)
     celdas["altitud_m"] = celdas["altitud_m"].where(
@@ -284,34 +281,23 @@ def _huella(fuente: Path) -> str:
     return h.hexdigest()
 
 
-def cargar_celdas(anios=None, refrescar: bool = False) -> pd.DataFrame:
-    """Celdas 2005-2024 (o los años pedidos), con caché parquet por año.
+def cargar_celdas() -> pd.DataFrame:
+    """Celdas 2005-2024, con caché parquet por año.
 
     Devuelve un DataFrame con las llaves de _LLAVES, alt_cat y las cuentas
-    de _CUENTAS. La altitud faltante se imputa siempre con las medias
-    departamentales de 2005-2024, aunque se pidan menos años.
+    de _CUENTAS, con la altitud faltante ya imputada.
     """
-    completo = list(range(ANIO_INI, ANIO_FIN + 1))
-    anios = completo if anios is None else list(anios)
-    celdas = _celdas_crudas(anios, refrescar)
-    ref = celdas if anios == completo else _celdas_crudas(completo, False)
-    return _imputar_altitud(celdas, ref)
-
-
-def _celdas_crudas(anios: list[int], refrescar: bool) -> pd.DataFrame:
-    """Celdas de los años pedidos, sin imputar la altitud (caché por año)."""
     SALIDAS.mkdir(parents=True, exist_ok=True)
     carpeta = PROCESADOS / "celdas"
     carpeta.mkdir(parents=True, exist_ok=True)
-    control = PROCESADOS / "control_carga.csv"
 
     partes, registro = [], []
-    for anio in anios:
+    for anio in range(ANIO_INI, ANIO_FIN + 1):
         fuente = dd.eevv.find_files(anio, tipo="nacimientos")[anio]
         h = _huella(fuente)
         destino, meta = carpeta / f"celdas_{anio}.parquet", carpeta / f"celdas_{anio}.json"
         m = json.loads(meta.read_text()) if meta.exists() else None
-        if not refrescar and destino.exists() and m and m.get("huella") == h:
+        if destino.exists() and m and m.get("huella") == h:
             print(f"  {anio}: celdas en caché ({m['celdas']:,})")
             registro.append({"anio": anio, "archivo": m["archivo"],
                              "registros": m["registros"]})
@@ -330,17 +316,8 @@ def _celdas_crudas(anios: list[int], refrescar: bool) -> pd.DataFrame:
                              "registros": m["registros"]})
             partes.append(c)   # el parquet acaba de escribirse: no se relee
 
-    reg_nuevo = pd.DataFrame(registro).assign(anio=lambda r: r["anio"].astype(int))
-    reg_exist = (pd.read_csv(control)
-                 if (control.exists() and control.stat().st_size) else None)
-    if reg_exist is None or reg_exist.empty:
-        reg_final = reg_nuevo
-    else:
-        viejos = reg_exist[~reg_exist["anio"].astype(int).isin(anios)]
-        reg_final = pd.concat([viejos, reg_nuevo], ignore_index=True)
-    reg_final.sort_values("anio").to_csv(control, index=False)
-
-    return pd.concat(partes, ignore_index=True)
+    pd.DataFrame(registro).to_csv(PROCESADOS / "control_carga.csv", index=False)
+    return _imputar_altitud(pd.concat(partes, ignore_index=True))
 
 
 # 4. FRECUENCIAS que no salen de las celdas (dd.eevv.serie_conteos)
@@ -354,10 +331,10 @@ def conteos(por, anios=None, dropna: bool = True) -> pd.DataFrame:
 
 # 5. ESTADÍSTICA COMÚN
 
-def wilson(casos, n, alpha: float = 0.05):
+def wilson(casos, n):
     """IC de Wilson de una proporción (li, ls) en porcentaje, como el análisis."""
     from statsmodels.stats.proportion import proportion_confint
-    li, ls = proportion_confint(casos, n, alpha=alpha, method="wilson")
+    li, ls = proportion_confint(casos, n, method="wilson")
     return np.asarray(li) * 100, np.asarray(ls) * 100
 
 

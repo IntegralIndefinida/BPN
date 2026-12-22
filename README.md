@@ -80,10 +80,10 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
   (un parquet + un JSON por año). La huella incluye el stat del archivo del
   DANE, la versión de `dane-data` y los bytes de `comun_bpn.py`: si cambia
   el módulo, se recalculan todas las celdas. El registro de cargas queda en
-  `procesados/control_carga.csv`. Con `refrescar=True` se fuerza el recálculo.
+  `procesados/control_carga.csv`. Para forzar el recálculo, borrar
+  esa carpeta.
 - La imputación de altitud (media del departamento ponderada por nacimientos)
-  usa siempre la serie completa 2005-2024, después de unir los años, también
-  cuando `cargar_celdas` recibe menos años.
+  usa la serie completa 2005-2024, después de unir los años.
 
 ## Salidas
 

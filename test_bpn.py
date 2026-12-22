@@ -12,7 +12,7 @@
 #  8. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
 #  9. conteos: sin años explícitos usa 2005-2024 (no 2025)
 #  10. rii_sii: ajuste de M4, con régimen (2008-2024)
-#  11. _imputar_altitud: media del dpto tomada de la referencia 2005-2024
+#  11. _imputar_altitud: media del dpto ponderada por nacimientos
 
 import warnings
 from pathlib import Path
@@ -233,15 +233,13 @@ def test_rii_ajuste_m4():
     assert min(a0 for a0, _ in o3.PERIODOS) >= 2008
 
 
-def test_imputar_altitud_referencia():
-    """La media del dpto sale de la referencia 2005-2024, no de los años pedidos."""
-    ref = pd.DataFrame({"dpto_res": [5, 5, 5], "n": [1.0, 3.0, 9.0],
-                        "altitud_m": [1000.0, 2000.0, np.nan]})
-    sub = pd.DataFrame({"dpto_res": [5, 5, 0], "n": [1.0, 1.0, 1.0],
-                        "altitud_m": [np.nan, 1000.0, 300.0]})
-    out = cb._imputar_altitud(sub, ref)
-    assert out["altitud_m"].iloc[0] == 1750          # (1000 + 3·2000) / 4, no 1000
-    assert out["alt_cat"].iloc[:2].tolist() == [4, 3] and pd.isna(out["alt_cat"].iloc[2])
+def test_imputar_altitud():
+    """La media del dpto pondera por nacimientos; sin dpto no hay altitud."""
+    out = cb._imputar_altitud(pd.DataFrame({
+        "dpto_res": [5, 5, 5, 0], "n": [9.0, 1.0, 3.0, 1.0],
+        "altitud_m": [np.nan, 1000.0, 2000.0, 300.0]}))
+    assert out["altitud_m"].iloc[0] == 1750          # (1000 + 3·2000) / 4
+    assert out["alt_cat"].iloc[:3].tolist() == [4, 3, 5] and pd.isna(out["alt_cat"].iloc[3])
 
 
 if __name__ == "__main__":
