@@ -111,6 +111,8 @@ class log_salida:
         sys.stdout = self._tee
         print("=" * 78)
         print(f"Log: {self.ruta}")
+        # la ruta dice si es la versión instalada o un checkout con más cambios
+        print(f"dane-data {importlib.metadata.version('dane-data')}: {dd.__file__}")
         return None
 
     def __exit__(self, *exc):

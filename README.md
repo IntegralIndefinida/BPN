@@ -36,7 +36,8 @@ Estadísticas Vitales del DANE. Los scripts producen las salidas del análisis
 ```
 
 `correr.py` carga las celdas una vez y, por objetivo, escribe el log, el xlsx
-y los png. La notebook `sintesis.ipynb` recalcula los 4 objetivos y los
+y los png. Cada log empieza con la versión y la ruta de `dane-data` que se usó:
+las cifras publicadas se sacan con `.venv`, que tiene la versión fijada. La notebook `sintesis.ipynb` recalcula los 4 objetivos y los
 complementos con los mismos módulos y muestra tablas y gráficos junto al
 texto del análisis.
 
