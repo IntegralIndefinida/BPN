@@ -294,28 +294,12 @@ def controles_anual() -> pd.DataFrame:
 # R5. Desigualdad absoluta: ¿cambiaron W y E entre trienios?
 
 def indices_absolutos(trienios: pd.DataFrame) -> pd.DataFrame:
-    """Diferencia 2022-2024 menos 2008-2010 de C, W y E (principal y
-    estandarizado por altitud y edad), con el bootstrap pareado y las semillas
-    de obj4.diferencia_trienios: las réplicas de C son las mismas."""
-    filas = []
-    for v in (o4.V_PRINCIPAL, o4.V_ESTAND):
-        nombre, col_h, col_w, col_r, _ = o4.variantes[v - 1]
-        t = [trienios[trienios["periodo"] == k].sort_values("dpto_res") for k in (1, 2)]
-        assert t[0]["dpto_res"].tolist() == t[1]["dpto_res"].tolist()
-        G = len(t[0])
-        idx = np.random.default_rng(o4.SEMILLA + 5000 + v).integers(0, G, size=(o4.REPS, G))
-        punto, rep = [], []
-        for d in t:
-            h, w, r = (d[c].to_numpy(float) for c in (col_h, col_w, col_r))
-            punto.append(o4.ic_conc(d[col_h], d[col_w], d[col_r]))
-            C_b = o4.ic_vec(h[idx], w[idx], r[idx])
-            mu_b = (w[idx] * h[idx]).sum(1) / w[idx].sum(1) / 100
-            rep.append({"C": C_b, "W": C_b / (1 - mu_b), "E": 4 * mu_b * C_b})
-        for i in ("C", "W", "E"):
-            filas.append({"variante": nombre, "indice": i, "t2008_2010": punto[0][i],
-                          "t2022_2024": punto[1][i], "dif": punto[1][i] - punto[0][i],
-                          **o4.ic_percentil(rep[1][i] - rep[0][i])})
-    return pd.DataFrame(filas)
+    """Diferencia 2022-2024 menos 2008-2010 de C, W y E, principal y
+    estandarizado por altitud y edad (obj4.diferencia_indices)."""
+    d = o4.diferencia_indices(trienios)
+    d = d[d["variante"].isin([o4.variantes[v - 1][0] for v in (o4.V_PRINCIPAL, o4.V_ESTAND)])]
+    return (d.drop(columns=["N", "se_bs"]).reset_index(drop=True)
+            .rename(columns={"ini": "t2008_2010", "fin": "t2022_2024"}))
 
 
 # S4. Influencia de cada departamento en C

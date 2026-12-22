@@ -108,6 +108,10 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 - Los intervalos de confianza y los valores p del bootstrap (objetivo 4) son
   **percentil**: las réplicas son bimodales (C ≈ 0,03 cuando Bogotá no sale en la muestra y
   0,08–0,12 cuando sale), así que estimación ± 1,96·EE no las describe.
+- `Diferencia_trienios` usa solo los `N` departamentos presentes en los dos
+  periodos. En "Sin departamentos con >5 % sin peso" son menos que en
+  `C_trienios`, y por eso los índices de esa variante no coinciden entre las
+  dos hojas.
 - Referencia fija del objetivo 2 (`DPTOS_REF`): Caquetá, Putumayo, Casanare,
   Meta y Huila, los cinco departamentos elegibles en los cuatro quinquenios
   con menor prevalencia ajustada 2005-2024. Se eligió una sola vez con toda

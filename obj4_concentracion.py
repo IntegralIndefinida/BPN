@@ -337,37 +337,42 @@ def C_trienios(trienios: pd.DataFrame, etq_fin: str = "2022-2024") -> pd.DataFra
               "ls", "p", "W", "se_W", "E", "se_E"]]
 
 
-def diferencia_trienios(trienios: pd.DataFrame) -> pd.DataFrame:
-    """Bootstrap PAREADO por departamento: se remuestrean dptos con sus dos
-    periodos, porque son los mismos 33 departamentos."""
+def diferencia_indices(trienios: pd.DataFrame) -> pd.DataFrame:
+    """Diferencia entre periodos de C, W y E por variante. Bootstrap PAREADO por
+    departamento: se remuestrean dptos con sus dos periodos, porque son los
+    mismos. Solo entran los N dptos presentes en los dos periodos; por eso C1 y
+    C2 pueden no coincidir con C_trienios cuando la condición de la variante
+    deja fuera a un dpto en un solo periodo (% sin peso)."""
     filas = []
     for v, (nombre, col_h, col_w, col_r, cond) in enumerate(variantes, start=1):
-        sub = trienios
-        if cond:
-            sub = trienios.query(cond)
-        t1 = sub[sub["periodo"] == 1].sort_values("dpto_res")
-        t2 = sub[sub["periodo"] == 2].sort_values("dpto_res")
-        comunes = sorted(set(t1["dpto_res"]) & set(t2["dpto_res"]))
-        t1 = t1[t1["dpto_res"].isin(comunes)]
-        t2 = t2[t2["dpto_res"].isin(comunes)]
-        h1, w1 = t1[col_h].to_numpy(float), t1[col_w].to_numpy(float)
-        h2, w2 = t2[col_h].to_numpy(float), t2[col_w].to_numpy(float)
-        r1 = t1[col_r].to_numpy(float)
-        r2 = t2[col_r].to_numpy(float)
-        c1 = ic_conc(t1[col_h], t1[col_w], t1[col_r])["C"]
-        c2 = ic_conc(t2[col_h], t2[col_w], t2[col_r])["C"]
-
-        # t1 y t2 alineados por dpto_res: el mismo idx toma los mismos dptos
-        # en ambos periodos, y cada réplica se reordena por su propio rango.
-        rng = np.random.default_rng(SEMILLA + 5000 + v)
+        sub = trienios.query(cond) if cond else trienios
+        t = [sub[sub["periodo"] == p].sort_values("dpto_res") for p in (1, 2)]
+        comunes = set(t[0]["dpto_res"]) & set(t[1]["dpto_res"])
         G = len(comunes)
-        idx = rng.integers(0, G, size=(REPS, G))
-        C1_b = ic_vec(h1[idx], w1[idx], r1[idx])
-        C2_b = ic_vec(h2[idx], w2[idx], r2[idx])
-        dif_b = C2_b - C1_b
-        filas.append({"variante": nombre, "C1": c1, "C2": c2, "dif": c2 - c1,
-                      "se_bs": dif_b.std(ddof=1), **ic_percentil(dif_b)})
+        # Alineados por dpto_res: el mismo idx toma los mismos dptos en ambos
+        # periodos, y cada réplica se reordena por su propio rango.
+        idx = np.random.default_rng(SEMILLA + 5000 + v).integers(0, G, size=(REPS, G))
+        punto, rep = [], []
+        for d in t:
+            d = d[d["dpto_res"].isin(comunes)]
+            h, w, r = (d[c].to_numpy(float) for c in (col_h, col_w, col_r))
+            punto.append(ic_conc(d[col_h], d[col_w], d[col_r]))
+            C_b = ic_vec(h[idx], w[idx], r[idx])
+            mu_b = (w[idx] * h[idx]).sum(1) / w[idx].sum(1) / 100
+            rep.append({"C": C_b, "W": C_b / (1 - mu_b), "E": 4 * mu_b * C_b})
+        for i in ("C", "W", "E"):
+            dif_b = rep[1][i] - rep[0][i]
+            filas.append({"variante": nombre, "N": G, "indice": i, "ini": punto[0][i],
+                          "fin": punto[1][i], "dif": punto[1][i] - punto[0][i],
+                          "se_bs": dif_b.std(ddof=1), **ic_percentil(dif_b)})
     return pd.DataFrame(filas)
+
+
+def diferencia_trienios(trienios: pd.DataFrame) -> pd.DataFrame:
+    """Las diferencias de C, en el formato de la hoja Diferencia_trienios."""
+    d = diferencia_indices(trienios)
+    return (d[d["indice"].eq("C")].drop(columns="indice")
+            .rename(columns={"ini": "C1", "fin": "C2"}).reset_index(drop=True))
 
 
 def orden_dptos(trienios: pd.DataFrame) -> pd.DataFrame:
