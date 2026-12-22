@@ -3,7 +3,7 @@
 #    ~/.venvs/datascience/bin/python test_bpn.py
 #
 #  1. ic_vec (fórmula cerrada del bootstrap) == ic_conc (regresión conveniente)
-#  2. _peso_grupo: rama de grupos y rama de gramos
+#  2. _peso_grupo: grupos 1-8; con gramos se detiene
 #  3. _armonizar: definición de BPN y BPN a término sobre datos sintéticos
 #  4. _p_wild: el bootstrap wild distingue un efecto real de ninguno
 #  5. referencia fija del objetivo 2: códigos de DPTOS_REF y su prevalencia
@@ -50,9 +50,12 @@ def test_peso_grupo():
     grupos = pd.Series([1, 4, 5, 8, 9, np.nan], dtype="float")
     g = cb._peso_grupo(grupos)
     assert list(g) == [1, 4, 5, 8, pd.NA, pd.NA]
-    gramos = pd.Series([1500, 2500, 150, 7500, np.nan])
-    g = cb._peso_grupo(gramos)
-    assert list(g) == [3, 5, pd.NA, pd.NA, pd.NA]
+    try:
+        cb._peso_grupo(pd.Series([1500, 2500, np.nan]))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("aceptó pesos en gramos")
 
 
 def test_armonizar():

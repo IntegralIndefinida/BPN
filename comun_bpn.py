@@ -124,15 +124,11 @@ class log_salida:
 # 3. ARMONIZACIÓN DE UN AÑO -> celdas (Parte A/B del 01 análisis, por año)
 
 def _peso_grupo(peso: pd.Series) -> pd.Series:
-    """PESO_NAC -> grupos 1..8 (el DANE lo publica en grupos en 2005-2024).
-
-    Si algún año trajera gramos, se reparte con los cortes 999, 1499, ...,
-    en el rango 200-7.000 g.
-    """
-    if peso.max() > 100:                                   # rama 'gramos'
-        return pd.cut(peso, [199, 999, 1499, 1999, 2499, 2999, 3499, 3999, 7000],
-                      labels=range(1, 9)).astype("Int8")
-    return peso.where(peso.between(1, 8)).astype("Int8")   # rama 'grupos'
+    """PESO_NAC -> grupos 1..8. El DANE lo publica en grupos (9 = sin dato) en
+    2005-2024; si un año trajera gramos, se detiene."""
+    if peso.max() > 9:
+        raise ValueError("PESO_NAC no viene en los grupos 1-9 del DANE")
+    return peso.where(peso.between(1, 8)).astype("Int8")
 
 
 _MAP_EDAD6 = {
