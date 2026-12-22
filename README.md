@@ -100,7 +100,9 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 
 - Las semillas del bootstrap (anual `20241+anio+100·v`, trienios
   `20241+1000·v+p`, diferencias `20241+5000+v`) hacen que los resultados sean
-  reproducibles entre corridas de Python.
+  reproducibles entre corridas de Python. La variante estandarizada usa en
+  todos los periodos las muestras de `replicas_altitud` (semilla `20241`), con el
+  modelo de altitud y edad reestimado en cada una.
 - La estandarización indirecta por altitud y edad del objetivo 4 usa un Poisson
   con altitud, edad,
   año y efectos fijos de departamento (O'Donnell et al. 2008, cap. 5) y predice

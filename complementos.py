@@ -292,10 +292,10 @@ def controles_anual() -> pd.DataFrame:
 
 # R5. Desigualdad absoluta: ¿cambiaron W y E entre trienios?
 
-def indices_absolutos(trienios: pd.DataFrame) -> pd.DataFrame:
+def indices_absolutos(trienios: pd.DataFrame, bs_alt: dict) -> pd.DataFrame:
     """Diferencia 2022-2024 menos 2008-2010 de C, W y E, principal y
     estandarizado por altitud y edad (obj4.diferencia_indices)."""
-    d = o4.diferencia_indices(trienios)
+    d = o4.diferencia_indices(trienios, bs_alt)
     d = d[d["variante"].isin([o4.variantes[v - 1][0] for v in (o4.V_PRINCIPAL, o4.V_ESTAND)])]
     return (d.drop(columns=["N", "se_bs"]).reset_index(drop=True)
             .rename(columns={"ini": "t2008_2010", "fin": "t2022_2024"}))
@@ -446,7 +446,8 @@ def calcular(celdas: pd.DataFrame) -> dict:
             "APC_tramos": apc_tramos(celdas),
             "Registro_referencia": registro_referencia(celdas, tp),
             "Controles_prenatales": controles_anual(),
-            "Indices_absolutos": indices_absolutos(trienios),
+            "Indices_absolutos": indices_absolutos(
+                trienios, o4.replicas_altitud(celdas[celdas["dpto_res"].gt(0)])),
             "Influencia_departamentos": influencia_departamentos(trienios),
             "Educacion_distribucion": educacion_distribucion(celdas),
             "Modelo_misma_muestra": modelo_misma_muestra(celdas),

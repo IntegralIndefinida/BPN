@@ -322,11 +322,32 @@ def bootstrap_ic(h: np.ndarray, w: np.ndarray, rango: np.ndarray,
     idx.sort(axis=1)              # h_o está ordenado por rango: así cada réplica también
     w_b = w_o[idx]
     h_b = h_o[idx]
-    C_b = ic_vec(h_b, w_b)
-    mu_b = (w_b * h_b).sum(1) / w_b.sum(1)
+    return _resumen_bs(ic_vec(h_b, w_b), (w_b * h_b).sum(1) / w_b.sum(1) / 100)
+
+
+def _resumen_bs(C_b: np.ndarray, mu_b: np.ndarray) -> dict:
+    """EE de C, W y E, e IC percentil y p de C (mu_b en proporción)."""
     return {"se_C": C_b.std(ddof=1), **ic_percentil(C_b),
-            "se_W": (C_b / (1 - mu_b / 100)).std(ddof=1),
-            "se_E": (4 * (mu_b / 100) * C_b).std(ddof=1), "C_b": C_b}
+            "se_W": (C_b / (1 - mu_b)).std(ddof=1),
+            "se_E": (4 * mu_b * C_b).std(ddof=1), "C_b": C_b}
+
+
+def replicas_estandarizado(d: pd.DataFrame, anios: tuple, bs: dict) -> tuple:
+    """C y media (proporción) de la variante estandarizada en cada réplica de
+    `bs` (replicas_altitud): la muestra de departamentos y el modelo de altitud
+    y edad estimado en ella. `d`: los 33 dptos del periodo; `anios`: (a0, a1).
+    Las muestras son las mismas en todos los periodos: las diferencias entre
+    periodos quedan pareadas."""
+    s, idx = bs["panel"], bs["idx"]
+    en = s["anio"].between(*anios).to_numpy()
+    suma = pd.get_dummies(s["dpto_res"]).to_numpy(float)[en]      # filas x 33
+    casos, n = (s[c].to_numpy(float)[en] @ suma for c in ("casos_s", "n_s"))
+    h = (casos - bs["esperado"][:, en] @ suma) / n + casos.sum() / n.sum()
+    d = d.sort_values("dpto_res")
+    assert d["dpto_res"].tolist() == cb.DPTOS_VALIDOS, "faltan departamentos"
+    h, w = np.take_along_axis(h, idx, 1), n[idx]
+    return (ic_vec(h, w, d[variantes[V_ESTAND - 1][3]].to_numpy(float)[idx]),
+            (w * h).sum(1) / w.sum(1))
 
 
 # B1. Índices por año, todas las variantes
@@ -347,7 +368,7 @@ def C_anual(panel: pd.DataFrame) -> pd.DataFrame:
 
 # B2. Bootstrap por departamento, anual (principal y estandarizado)
 
-def C_anual_bootstrap(panel: pd.DataFrame) -> pd.DataFrame:
+def C_anual_bootstrap(panel: pd.DataFrame, bs_alt: dict) -> pd.DataFrame:
     filas = []
     for anio in range(ANIO_INI, ANIO_FIN + 1):
         dato = panel[panel["anio"] == anio]
@@ -357,7 +378,8 @@ def C_anual_bootstrap(panel: pd.DataFrame) -> pd.DataFrame:
             w = dato[col_w].to_numpy(float)
             rg = dato[col_r].to_numpy(float)
             punto = ic_conc(dato[col_h], dato[col_w], dato[col_r])
-            bs = bootstrap_ic(h, w, rg, SEMILLA + anio + 100 * v)
+            bs = (_resumen_bs(*replicas_estandarizado(dato, (anio, anio), bs_alt))
+                  if v == V_ESTAND else bootstrap_ic(h, w, rg, SEMILLA + anio + 100 * v))
             filas.append({"anio": anio, "variante": nombre, "C": punto["C"],
                           "se_bs": bs["se_C"], "li": bs["li"], "ls": bs["ls"],
                           "p": bs["p"], "W": punto["W"], "se_W": bs["se_W"],
@@ -380,7 +402,12 @@ def trienio_agregar(panel: pd.DataFrame, fin=(2022, 2024)) -> pd.DataFrame:
     return d.sort_values(["periodo", "dpto_res"]).reset_index(drop=True)
 
 
-def C_trienios(trienios: pd.DataFrame, etq_fin: str = "2022-2024") -> pd.DataFrame:
+def _anios(etq: str) -> tuple:                          # "2022-2024" -> (2022, 2024)
+    return tuple(map(int, etq.split("-")))
+
+
+def C_trienios(trienios: pd.DataFrame, bs_alt: dict,
+               etq_fin: str = "2022-2024") -> pd.DataFrame:
     filas = []
     for v, (nombre, col_h, col_w, col_r, cond) in enumerate(variantes, start=1):
         for p, etq in [(1, "2008-2010"), (2, etq_fin)]:
@@ -388,8 +415,10 @@ def C_trienios(trienios: pd.DataFrame, etq_fin: str = "2022-2024") -> pd.DataFra
             if cond:
                 sub = sub.query(cond)
             punto = ic_conc(sub[col_h], sub[col_w], sub[col_r])
-            bs = bootstrap_ic(sub[col_h].to_numpy(float), sub[col_w].to_numpy(float),
-                              sub[col_r].to_numpy(float), SEMILLA + 1000 * v + p)
+            bs = (_resumen_bs(*replicas_estandarizado(sub, _anios(etq), bs_alt))
+                  if v == V_ESTAND else
+                  bootstrap_ic(sub[col_h].to_numpy(float), sub[col_w].to_numpy(float),
+                               sub[col_r].to_numpy(float), SEMILLA + 1000 * v + p))
             filas.append({"variante": nombre, "trienio": etq, "C": punto["C"],
                           "se_reg": punto["se_reg"], "se_bs": bs["se_C"],
                           "li": bs["li"], "ls": bs["ls"], "p": bs["p"],
@@ -401,7 +430,8 @@ def C_trienios(trienios: pd.DataFrame, etq_fin: str = "2022-2024") -> pd.DataFra
               "ls", "p", "W", "se_W", "E", "se_E"]]
 
 
-def diferencia_indices(trienios: pd.DataFrame) -> pd.DataFrame:
+def diferencia_indices(trienios: pd.DataFrame, bs_alt: dict,
+                       etq_fin: str = "2022-2024") -> pd.DataFrame:
     """Diferencia entre periodos de C, W y E por variante. Bootstrap PAREADO por
     departamento: se remuestrean dptos con sus dos periodos, porque son los
     mismos. Solo entran los N dptos presentes en los dos periodos; por eso C1 y
@@ -417,12 +447,15 @@ def diferencia_indices(trienios: pd.DataFrame) -> pd.DataFrame:
         # periodos, y cada réplica se reordena por su propio rango.
         idx = np.random.default_rng(SEMILLA + 5000 + v).integers(0, G, size=(REPS, G))
         punto, rep = [], []
-        for d in t:
+        for d, etq in zip(t, ("2008-2010", etq_fin)):
             d = d[d["dpto_res"].isin(comunes)]
             h, w, r = (d[c].to_numpy(float) for c in (col_h, col_w, col_r))
             punto.append(ic_conc(d[col_h], d[col_w], d[col_r]))
-            C_b = ic_vec(h[idx], w[idx], r[idx])
-            mu_b = (w[idx] * h[idx]).sum(1) / w[idx].sum(1) / 100
+            if v == V_ESTAND:
+                C_b, mu_b = replicas_estandarizado(d, _anios(etq), bs_alt)
+            else:
+                C_b = ic_vec(h[idx], w[idx], r[idx])
+                mu_b = (w[idx] * h[idx]).sum(1) / w[idx].sum(1) / 100
             rep.append({"C": C_b, "W": C_b / (1 - mu_b), "E": 4 * mu_b * C_b})
         for i in ("C", "W", "E"):
             dif_b = rep[1][i] - rep[0][i]
@@ -432,9 +465,10 @@ def diferencia_indices(trienios: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(filas)
 
 
-def diferencia_trienios(trienios: pd.DataFrame) -> pd.DataFrame:
+def diferencia_trienios(trienios: pd.DataFrame, bs_alt: dict,
+                        etq_fin: str = "2022-2024") -> pd.DataFrame:
     """Las diferencias de C, en el formato de la hoja Diferencia_trienios."""
-    d = diferencia_indices(trienios)
+    d = diferencia_indices(trienios, bs_alt, etq_fin)
     return (d[d["indice"].eq("C")].drop(columns="indice")
             .rename(columns={"ini": "C1", "fin": "C2"}).reset_index(drop=True))
 
@@ -674,14 +708,15 @@ def calcular(celdas: pd.DataFrame) -> dict:
     panel = panel_obj4(celdas)
     trienios = trienio_agregar(panel)
     pre = trienio_agregar(panel, (2019, 2021))
+    bs_alt = replicas_altitud(celdas[celdas["dpto_res"].gt(0)])
     return {
         "Panel_dpto_anio": panel,
         "C_anual_variantes": C_anual(panel),
-        "C_anual_bootstrap": C_anual_bootstrap(panel),
-        "C_trienios": C_trienios(trienios),
-        "Diferencia_trienios": diferencia_trienios(trienios),
-        "C_trienios_pre2022": C_trienios(pre, "2019-2021"),
-        "Diferencia_trienios_pre2022": diferencia_trienios(pre),
+        "C_anual_bootstrap": C_anual_bootstrap(panel, bs_alt),
+        "C_trienios": C_trienios(trienios, bs_alt),
+        "Diferencia_trienios": diferencia_trienios(trienios, bs_alt),
+        "C_trienios_pre2022": C_trienios(pre, bs_alt, "2019-2021"),
+        "Diferencia_trienios_pre2022": diferencia_trienios(pre, bs_alt, "2019-2021"),
         "Orden_dptos_trienios": orden_dptos(trienios),
         "Efecto_altitud_edad": efecto_altitud_edad(celdas),
         "_curvas": curvas_datos(trienios),

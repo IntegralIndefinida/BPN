@@ -19,6 +19,7 @@
 #  15. wilson, estandarizar_edad y apc_poisson contra cuentas hechas aparte
 #  16. reestimar_altitud: con cada departamento una vez, la estandarización de
 #      siempre; con repetidos, el modelo ajustado a los datos repetidos
+#  17. replicas_estandarizado: el mismo C que ic_conc sobre pct_is
 
 import warnings
 from pathlib import Path
@@ -308,6 +309,28 @@ def test_reestimar_altitud():
     repetido = pd.concat([d[d["dpto_res"].ne(13)], d[d["dpto_res"].eq(8)]])
     b = _modelo_altitud(repetido).params
     assert np.isclose(r["rp_alto"][1], np.exp(b["alt_cat_6"]))
+
+
+def test_replicas_estandarizado():
+    """Con cada departamento una vez, el C estandarizado de la réplica es el
+    de ic_conc sobre pct_is."""
+    from obj4_concentracion import (calc_ind, estandarizar_indirecta, reestimar_altitud,
+                                    replicas_estandarizado)
+    rng, G = np.random.default_rng(6), len(cb.DPTOS_VALIDOS)
+    d = pd.DataFrame([{"anio": a, "dpto_res": dp, "alt_cat": alt, "edad6": e,
+                       "con_peso": float(rng.integers(500, 5000))}
+                      for a in (2008, 2009) for dp in cb.DPTOS_VALIDOS
+                      for alt in (1, 6) for e in (1, 2)])
+    d["bpn_n"] = rng.poisson(d["con_peso"] * 0.09).astype(float)
+    s = estandarizar_indirecta(d).groupby("dpto_res", as_index=False)[
+        ["con_peso", "bpn_n", "n_s", "casos_s", "esperado_s"]].sum()
+    s = calc_ind(s.assign(nacidos=s["con_peso"], bpn_term_n=1.0, n_term=1.0, n_sub=1.0,
+                          reg_conocido=100.0, n_nocontrib=rng.uniform(0, 100, G),
+                          n_bajaedu=1.0, edu_conocido=1.0, periodo=1), "periodo")
+    bs = {"idx": np.arange(G)[None, :], **reestimar_altitud(d, np.ones((1, G), int))}
+    C, mu = replicas_estandarizado(s, (2008, 2009), bs)
+    punto = ic_conc(s["pct_is"], s["n_s"], s["ses_nc"])
+    assert np.isclose(C[0], punto["C"]) and np.isclose(100 * mu[0], punto["mu"])
 
 
 def test_atribucion_gestacion():
