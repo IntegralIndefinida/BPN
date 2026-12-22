@@ -53,7 +53,8 @@ def panel_dpto_anio(celdas: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
-def panel_ajustado(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFrame:
+def panel_ajustado(celdas: pd.DataFrame, panel: pd.DataFrame,
+                   alt: str = "alt_cat") -> pd.DataFrame:
     """Panel con los casos de BPN ajustados por altitud y edad materna, para
     repetir todas las medidas sin el efecto de la altitud (la referencia cruda
     cae siempre en tierras bajas).
@@ -61,8 +62,9 @@ def panel_ajustado(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFrame:
     Mismos nacidos y con_peso que `panel`; bpn_n = con_peso x prevalencia
     estandarizada del año (observada - esperada + media nacional), con la
     estandarización indirecta del objetivo 4 (un único modelo estimado con
-    2005-2024, compartido con el objetivo 4)."""
-    d = estandarizar_indirecta(celdas[celdas["dpto_res"].gt(0)])
+    2005-2024, compartido con el objetivo 4). `alt`: "alt_cat" (la principal) o
+    "alt_km" (altitud continua)."""
+    d = estandarizar_indirecta(celdas[celdas["dpto_res"].gt(0)], alt)
     s = d.groupby(["dpto_res", "anio"], as_index=False)[["n_s", "casos_s",
                                                          "esperado_s"]].sum()
     g = s.groupby("anio")
@@ -266,8 +268,9 @@ def medidas_resumen(panel: pd.DataFrame, fija: bool = False) -> pd.DataFrame:
 
 def paf_referencias(panel: pd.DataFrame, panel_aj: pd.DataFrame) -> pd.DataFrame:
     """PAF de cada quinquenio con cada referencia posible: cada uno de los
-    departamentos del grupo, el grupo, el mínimo elegible del periodo
-    (móvil) y el promedio nacional (PAF = 0 por definición)."""
+    departamentos del grupo, el grupo, el grupo sin Tolima (el anterior, de
+    cinco) y sin Meta, el mínimo elegible del periodo (móvil) y el promedio
+    nacional (PAF = 0 por definición)."""
     filas = []
     for version, p in [("Ajustada", panel_aj), ("Cruda", panel)]:
         q = _quinquenios(p)
@@ -276,12 +279,59 @@ def paf_referencias(panel: pd.DataFrame, panel_aj: pd.DataFrame) -> pd.DataFrame
             prev = lambda g: 100 * g["bpn_n"].sum() / g["con_peso"].sum()
             mu = prev(d)
             refs = {cb.DPTO_NOM[c]: prev(d[d["dpto_res"].eq(c)]) for c in DPTOS_REF}
-            refs |= {NOMBRE_REF: prev(d[d["dpto_res"].isin(DPTOS_REF)]),
+            grupo = d[d["dpto_res"].isin(DPTOS_REF)]
+            refs |= {NOMBRE_REF: prev(grupo),
+                     "Grupo fijo sin Tolima": prev(grupo[grupo["dpto_res"].ne(73)]),
+                     "Grupo fijo sin Meta": prev(grupo[grupo["dpto_res"].ne(50)]),
                      "Mínimo elegible del periodo (móvil)": d["pct"].where(d["elegible"]).min(),
                      "Promedio nacional": mu}
             filas += [{"prevalencia": version, "periodo": etq, "referencia": nombre,
                        "ref": ref, "mu": mu, "paf": 100 * (mu - ref) / mu}
                       for nombre, ref in refs.items()]
+    return pd.DataFrame(filas)
+
+
+def _siempre_elegibles(panel: pd.DataFrame) -> pd.Index:
+    """Departamentos elegibles en los cuatro quinquenios."""
+    s = _quinquenios(panel).groupby("dpto_res")["elegible"].sum().eq(len(QUINQ_ETQ))
+    return s[s].index
+
+
+def _pct_dpto(p: pd.DataFrame, dptos: pd.Index, a0: int, a1: int) -> pd.Series:
+    """Prevalencia (%) de cada departamento de `dptos` en los años a0-a1."""
+    k = (p[p["anio"].between(a0, a1) & p["dpto_res"].isin(dptos)]
+         .groupby("dpto_res")[["bpn_n", "con_peso"]].sum())
+    return 100 * k["bpn_n"] / k["con_peso"]
+
+
+def sensibilidad_altitud(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFrame:
+    """Theil y PAF ajustados de cada quinquenio según cómo entra la altitud
+    (grupos de 500 m, la principal; grupos de 250 m; continua) y la altitud de
+    Medellín: 1.479 m (Alcaldía, la principal) o 1.550 m (Anuario Estadístico
+    de Antioquia 2012; en grupos de 500 m equivale a los 1.500 de GeoNames).
+    theil_pct_crudo: Theil ajustado como % del crudo. mas_bajos: los seis
+    elegibles de menor prevalencia ajustada 2005-2024 en cada versión."""
+    periodos = lambda p: [resumen_desig(d, QUINQ_ETQ[k], "Quinquenio", True)
+                          for k, d in _quinquenios(p).groupby("quinq")]
+    crudo = [m["theil"] for m in periodos(panel)]
+    siempre = _siempre_elegibles(panel)
+    medellin = celdas["cod_mpio"].eq(5001).fillna(False).to_numpy(bool)
+    filas = []
+    for metros in (1479, 1550):
+        m = celdas["altitud_m"].mask(medellin, metros).astype(float)
+        grupos = lambda ancho, n: np.minimum(1 + np.floor(m / ancho), n)
+        for etq, col, valores in [("Grupos de 500 m", "alt_cat", grupos(500, 6)),
+                                  ("Grupos de 250 m", "alt_cat", grupos(250, 12)),
+                                  ("Continua", "alt_km", m / 1000)]:
+            p = panel_ajustado(celdas.assign(**{col: valores}), panel, col)
+            bajos = _pct_dpto(p, siempre, cb.ANIO_INI, cb.ANIO_FIN).nsmallest(len(DPTOS_REF))
+            filas += [{"altitud": etq, "medellin_m": metros, "periodo": s["periodo"],
+                       **{c: s[c] for c in ("theil", "theil_li", "theil_ls")},
+                       "theil_pct_crudo": 100 * s["theil"] / c0,
+                       **{c: s[c] for c in ("ref", "paf", "paf_li", "paf_ls")},
+                       "grupo_es_mas_bajo": int(set(bajos.index) == set(DPTOS_REF)),
+                       "mas_bajos": ", ".join(cb.DPTO_NOM[c] for c in bajos.index)}
+                      for s, c0 in zip(periodos(p), crudo)]
     return pd.DataFrame(filas)
 
 
@@ -293,22 +343,16 @@ def referencia_fija(celdas: pd.DataFrame, panel: pd.DataFrame,
     2005-2014?); % sin peso total, en cabecera y en el resto (faltante
     selectivo); y años en que el miembro no es elegible como referencia anual."""
     q = _quinquenios(panel)
-    siempre = q.groupby("dpto_res")["elegible"].sum().eq(len(QUINQ_ETQ))
-    siempre = siempre[siempre].index
+    siempre = _siempre_elegibles(panel)
     miembros = q[q["dpto_res"].isin(DPTOS_REF)]
     assert len(miembros) == len(DPTOS_REF) * len(QUINQ_ETQ) and miembros["elegible"].all(), \
         "un departamento de DPTOS_REF no es elegible en algún quinquenio"
-
-    def prev(p, a0, a1):
-        k = (p[p["anio"].between(a0, a1) & p["dpto_res"].isin(siempre)]
-             .groupby("dpto_res")[["bpn_n", "con_peso"]].sum())
-        return 100 * k["bpn_n"] / k["con_peso"]
 
     d = pd.DataFrame({"con_peso": panel.groupby("dpto_res")["con_peso"].sum()
                       .reindex(siempre)})
     for etq, (a0, a1) in {"2005_2024": (2005, 2024), "2005_2014": (2005, 2014),
                           "2015_2024": (2015, 2024)}.items():
-        d[f"pct_aj_{etq}"] = prev(panel_aj, a0, a1)
+        d[f"pct_aj_{etq}"] = _pct_dpto(panel_aj, siempre, a0, a1)
         d[f"puesto_{etq}"] = d[f"pct_aj_{etq}"].rank().astype(int)
     c = celdas[celdas["dpto_res"].isin(siempre)]
     falta = lambda k: 100 * (1 - k.groupby("dpto_res")["con_peso"].sum()
@@ -411,6 +455,7 @@ def calcular(celdas: pd.DataFrame) -> dict:
                   f"RP_DP_anual{suf}": rt_dt_anual(p, fija),
                   f"Medidas_resumen{suf}": medidas_resumen(p, fija)}
     return {**r, "PAF_referencias": paf_referencias(panel, panel_aj),
+            "Sensibilidad_altitud": sensibilidad_altitud(celdas, panel),
             "Referencia_fija": referencia_fija(celdas, panel, panel_aj),
             "_panel": panel}
 
@@ -437,6 +482,8 @@ def imprimir(r: dict) -> None:
     print("\nPAF (%) según la referencia, prevalencia ajustada:")
     print(paf[paf["prevalencia"].eq("Ajustada")]
           .pivot(index="referencia", columns="periodo", values="paf").round(1).to_string())
+    print("\nTheil y PAF ajustados según cómo se mide la altitud:")
+    print(r["Sensibilidad_altitud"].drop(columns="mas_bajos").round(1).to_string(index=False))
     for titulo, hoja in [("ajustadas, referencia fija [principal]", "Medidas_resumen_aj_fija"),
                          ("crudas, referencia fija", "Medidas_resumen_fija"),
                          ("crudas, referencia móvil", "Medidas_resumen"),

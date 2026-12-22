@@ -156,7 +156,8 @@ def test_ic_theil():
 
 def test_estandarizacion_altitud():
     """Tres dptos que solo difieren en cuánta gente vive en lo alto y en la edad
-    de las madres: la prevalencia cruda difiere y la ajustada es la misma."""
+    de las madres: la prevalencia cruda difiere y la ajustada es la misma, con
+    la altitud en grupos y continua."""
     from obj2_desigualdades import panel_ajustado, panel_dpto_anio
     alto = {5: 0.2, 8: 0.8, 11: 0.5}             # % de nacidos a 2.500 m o más
     joven = {5: 0.3, 8: 0.5, 11: 0.1}            # % de madres menores de 20
@@ -170,10 +171,13 @@ def test_estandarizacion_altitud():
     panel = panel_dpto_anio(d)
     with warnings.catch_warnings():          # el ajuste es exacto a propósito
         warnings.simplefilter("ignore")
-        aj = panel_ajustado(d, panel)
-    cruda, ajustada = panel["bpn_n"] / panel["con_peso"], aj["bpn_n"] / aj["con_peso"]
+        aj = {"alt_cat": panel_ajustado(d, panel),
+              "alt_km": panel_ajustado(d.assign(alt_km=d["alt_cat"] / 2.0), panel, "alt_km")}
+    cruda = panel["bpn_n"] / panel["con_peso"]
     assert cruda.max() - cruda.min() > 0.01
-    assert np.allclose(ajustada, ajustada.iloc[0]), ajustada.tolist()
+    for alt, p in aj.items():
+        ajustada = p["bpn_n"] / p["con_peso"]
+        assert np.allclose(ajustada, ajustada.iloc[0]), (alt, ajustada.tolist())
 
 
 def test_atribucion_gestacion():

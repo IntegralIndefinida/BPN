@@ -56,7 +56,7 @@ _REF_STD = {"alt_cat": 1, "edad6": 2}     # categorías de referencia del modelo
 _ajuste_altitud = None      # caché del modelo: un único ajuste por corrida
 
 
-def _modelo_altitud(d: pd.DataFrame):
+def _modelo_altitud(d: pd.DataFrame, alt: str = "alt_cat"):
     """Poisson de BPN sobre altitud y edad materna, con año y efectos fijos de
     departamento como controles (errores agrupados por departamento).
 
@@ -65,21 +65,24 @@ def _modelo_altitud(d: pd.DataFrame):
     diferencias entre departamentos (O'Donnell et al. 2008, cap. 5: se
     controla por el departamento, pero no se estandariza por él).
 
-    El modelo es siempre el mismo (la serie completa 2005-2024, dpto > 0), así
-    que se ajusta una sola vez por corrida y se reusa (lo llaman
-    estandarizar_indirecta, dos veces, y efecto_altitud_edad)."""
+    `alt`: "alt_cat" (grupos) o "alt_km" (altitud continua, lineal en el log).
+    El modelo principal es siempre el mismo (la serie completa 2005-2024, dpto
+    > 0), así que se guarda el último ajuste y se reusa; la clave incluye la
+    altitud porque la sensibilidad del objetivo 2 la cambia."""
     global _ajuste_altitud
-    clave = (len(d), float(d["con_peso"].sum()), float(d["bpn_n"].sum()))
+    clave = (alt, len(d), float(d["con_peso"].sum()), float(d["bpn_n"].sum()),
+             float((d[alt].astype(float) * d["con_peso"]).sum()))
     if _ajuste_altitud is not None and _ajuste_altitud[0] == clave:
         return _ajuste_altitud[1]
-    k = (d[d["alt_cat"].notna() & d["edad6"].notna()]
-         .groupby(["anio", "dpto_res", "alt_cat", "edad6"], as_index=False)
+    k = (d[d[alt].notna() & d["edad6"].notna()]
+         .groupby(["anio", "dpto_res", alt, "edad6"], as_index=False)
          [["con_peso", "bpn_n"]].sum())
     k = k[k["con_peso"] > 0]
     X = pd.concat([pd.get_dummies(k[c].astype(int), prefix=c, dtype=float)
                    .drop(columns=f"{c}_{ref}")
                    for c, ref in [*_REF_STD.items(), ("anio", int(k["anio"].min())),
-                                  ("dpto_res", cb.DPTOS_VALIDOS[0])]], axis=1)
+                                  ("dpto_res", cb.DPTOS_VALIDOS[0])] if c in k]
+                  + ([k["alt_km"]] if alt == "alt_km" else []), axis=1)
     res = sm.GLM(k["bpn_n"], sm.add_constant(X), family=sm.families.Poisson(),
                  offset=np.log(k["con_peso"])).fit(
         cov_type="cluster", cov_kwds={"groups": k["dpto_res"].to_numpy()})
@@ -87,7 +90,7 @@ def _modelo_altitud(d: pd.DataFrame):
     return res
 
 
-def estandarizar_indirecta(d: pd.DataFrame) -> pd.DataFrame:
+def estandarizar_indirecta(d: pd.DataFrame, alt: str = "alt_cat") -> pd.DataFrame:
     """Estandarización indirecta por altitud y edad materna, celda a celda.
 
     Agrega n_s y casos_s (nacidos con peso y casos de BPN que entran al
@@ -95,18 +98,20 @@ def estandarizar_indirecta(d: pd.DataFrame) -> pd.DataFrame:
     según los coeficientes de _modelo_altitud (un único modelo estimado con
     2005-2024 y compartido por los objetivos 2 y 4), y
     reescalados para que cada año sumen los casos observados. Celdas sin edad
-    o sin alt_cat quedan fuera: n_s, casos_s y esperado_s = 0.
+    o sin altitud quedan fuera: n_s, casos_s y esperado_s = 0. `alt`: ver
+    _modelo_altitud.
     La tasa estandarizada (pct_is) se obtiene después, en calc_ind."""
-    b = _modelo_altitud(d).params
+    b = _modelo_altitud(d, alt).params
 
     def efecto(var: str) -> pd.Series:      # coeficiente de la celda (ref. = 0)
         coef = {float(n.rsplit("_", 1)[1]): v
                 for n, v in b.items() if n.startswith(f"{var}_")}
         return d[var].astype("float").map(coef).fillna(0.0)
 
-    dentro = d["alt_cat"].notna() & d["edad6"].notna()
+    dentro = d[alt].notna() & d["edad6"].notna()
     casos = d["bpn_n"].where(dentro, 0.0)
-    esp = (d["con_peso"] * np.exp(efecto("alt_cat") + efecto("edad6"))).where(dentro, 0.0)
+    ef_alt = b["alt_km"] * d["alt_km"] if alt == "alt_km" else efecto("alt_cat")
+    esp = (d["con_peso"] * np.exp(ef_alt + efecto("edad6"))).where(dentro, 0.0)
     esp *= (casos.groupby(d["anio"]).transform("sum")
             / esp.groupby(d["anio"]).transform("sum"))
     assert np.isclose(esp.sum(), casos.sum()), "esperados != observados"
