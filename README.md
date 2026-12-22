@@ -109,6 +109,13 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 - Los intervalos de confianza y los valores p del bootstrap (objetivo 4) son
   **percentil**: las réplicas son bimodales (C ≈ 0,03 cuando Bogotá no sale en la muestra y
   0,08–0,12 cuando sale), así que estimación ± 1,96·EE no las describe.
+- Intervalos del objetivo 2. En las medidas **crudas** los 33 departamentos son
+  el país completo y solo varía el azar de los conteos: IC binomial. En las
+  **ajustadas** por altitud y edad (hojas `_aj`) hay que estimar además el efecto
+  de la altitud, que se apoya en pocos departamentos: el IC sale de 1.000 muestras
+  de departamentos con reemplazo; en cada una se reestima el modelo
+  (`replicas_altitud`), se aplica a los 33 y se sortean los casos. Por eso los IC
+  ajustados son mucho más anchos y asimétricos que los crudos.
 - `Diferencia_trienios` usa solo los `N` departamentos presentes en los dos
   periodos. En "Sin departamentos con >5 % sin peso" son menos que en
   `C_trienios`, y por eso los índices de esa variante no coinciden entre las

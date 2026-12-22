@@ -10,9 +10,14 @@
 #  menor prevalencia de cada periodo) queda como sensibilidad: cambia de
 #  departamento y, por elegirse como mínimo, sesga el PAF hacia arriba.
 #  Todo se calcula con la prevalencia cruda y con la ajustada por altitud y
-#  edad materna (hojas "_aj"; la principal es la ajustada). IC 95 %: binomial
-#  (delta) para RP y DP; simulación binomial para Theil (intervalo básico) y
-#  PAF (percentil).
+#  edad materna (hojas "_aj"; la principal es la ajustada).
+#  IC 95 %, según lo que hay que estimar en cada caso:
+#    - crudas: los 33 departamentos son el país completo y la única fuente de
+#      variación es el azar de los conteos. Binomial (delta) para RP y DP;
+#      simulación binomial para Theil (intervalo básico) y PAF (percentil).
+#    - ajustadas: además hay que estimar el efecto de la altitud y la edad, que
+#      depende de qué departamentos lo identifican. Bootstrap por departamento
+#      que reestima ese modelo en cada réplica, más el azar binomial (percentil).
 #  Pendiente: descomponer la desigualdad entre departamentos y educación a la
 #  vez (el PAF departamental no dice cuánto es de cada una).
 #  Salidas: Objetivo2_Desigualdades_RT_DT.xlsx, G7 y G8 png, log.
@@ -21,7 +26,8 @@ import numpy as np
 import pandas as pd
 
 import comun_bpn as cb
-from obj4_concentracion import REPS, SEMILLA, estandarizar_indirecta
+from obj4_concentracion import (REPS, SEMILLA, estandarizar_indirecta,
+                                reestimar_altitud, replicas_altitud)
 
 EXCEL = "Objetivo2_Desigualdades_RT_DT.xlsx"
 MIN_QUINQ = 10_000     # nacidos con peso conocido en el quinquenio
@@ -76,6 +82,31 @@ def panel_ajustado(celdas: pd.DataFrame, panel: pd.DataFrame,
     return p.assign(bpn_n=p["con_peso"] * p["p_aj"]).drop(columns="p_aj")
 
 
+def _casos_ajustados(panel: pd.DataFrame, s: pd.DataFrame, casos: np.ndarray,
+                     esperado: np.ndarray) -> pd.DataFrame:
+    """La cuenta de panel_ajustado para muchas muestras a la vez: `casos` y
+    `esperado` son (muestras x filas de `s`). Devuelve bpn_n ajustado con las
+    filas de `panel` y una columna por muestra."""
+    llaves = ["dpto_res", "anio"]
+    assert (s[llaves].to_numpy() == panel[llaves].to_numpy()).all(), "otro orden de filas"
+    anio, n = pd.get_dummies(s["anio"]).to_numpy(float), s["n_s"].to_numpy()
+    total = casos @ anio                                          # muestras x años
+    esperado = esperado * ((total / (esperado @ anio)) @ anio.T)
+    p = (casos - esperado) / n + (total / (n @ anio)) @ anio.T
+    return pd.DataFrame((panel["con_peso"].to_numpy() * p).T, index=panel.index)
+
+
+def replicas_ajustadas(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFrame:
+    """Réplicas de los casos ajustados de panel_ajustado: cada una sortea los
+    casos de cada departamento-año, Binomial(n, p), y usa el modelo de altitud y
+    edad reestimado en su muestra de departamentos (replicas_altitud)."""
+    r = replicas_altitud(celdas[celdas["dpto_res"].gt(0)])
+    s = r["panel"]
+    casos = np.random.default_rng(SEMILLA).binomial(
+        s["n_s"].round().astype(int), s["casos_s"] / s["n_s"], size=r["esperado"].shape)
+    return _casos_ajustados(panel, s, casos.astype(float), r["esperado"])
+
+
 def _prevalencias(d: pd.DataFrame) -> pd.DataFrame:
     d = d.copy()
     d["pct"] = 100 * d["bpn_n"] / d["con_peso"]
@@ -122,21 +153,49 @@ def _ic_rt_dt(d: pd.DataFrame, fija: bool) -> pd.DataFrame:
                     dt_li=d["dt"] - 1.96 * se_dif, dt_ls=d["dt"] + 1.96 * se_dif)
 
 
+def _ref_replicas(b: np.ndarray, n: np.ndarray, elegible: np.ndarray,
+                  es_ref: np.ndarray | None) -> np.ndarray:
+    """Prevalencia de la referencia en cada réplica de casos `b` (réplicas x
+    departamentos): la elegible mínima o, con `es_ref`, la del grupo fijo."""
+    return (np.where(elegible, b / n, np.inf).min(1) if es_ref is None
+            else b[:, es_ref].sum(1) / n[es_ref].sum())
+
+
+def _ic_replicas(d: pd.DataFrame, grupo: str, fija: bool, rep: pd.DataFrame) -> pd.DataFrame:
+    """IC 95 % percentil de la prevalencia, rt y dt ajustados con las réplicas
+    `rep` (replicas_ajustadas, sumadas a las filas de `d`)."""
+    partes = []
+    for _, g in d.groupby(grupo):
+        b, n = rep.loc[g.index].to_numpy().T, g["con_peso"].to_numpy(float)
+        ref = _ref_replicas(b, n, g["elegible"].to_numpy(bool),
+                            g["es_ref"].to_numpy(bool) if fija else None)[:, None]
+        for col, x in [("", 100 * b / n), ("rt_", b / n / ref), ("dt_", 100 * (b / n - ref))]:
+            g[f"{col}li"], g[f"{col}ls"] = np.percentile(x, [2.5, 97.5], axis=0)
+        partes.append(g)
+    return pd.concat(partes).loc[d.index]
+
+
 def _ic_resumen(n: np.ndarray, p: np.ndarray, elegible: np.ndarray,
-                es_ref: np.ndarray | None = None) -> dict:
-    """Percentiles 2,5 y 97,5 de Theil y PAF por simulación binomial (REPS
-    réplicas; resumen_desig los convierte en IC): en cada una se sortean los casos de cada departamento, Binomial(n, p), y
-    se recalculan la media, la referencia y los dos índices. La referencia es
-    la elegible mínima de la réplica o, con `es_ref`, la del grupo fijo."""
-    b = np.random.default_rng(SEMILLA).binomial(n.round().astype(int), p,
-                                                size=(REPS, len(n)))
+                es_ref: np.ndarray | None = None, b: np.ndarray | None = None) -> dict:
+    """Percentiles 2,5 y 97,5 de Theil y PAF. Sin `b`, por simulación binomial
+    (REPS réplicas; resumen_desig los convierte en IC): en cada una se sortean
+    los casos de cada departamento, Binomial(n, p), y se recalculan la media, la
+    referencia y los dos índices. Con `b` (réplicas x departamentos), los casos
+    ajustados de replicas_ajustadas."""
+    simulada = b is None
+    if simulada:
+        b = np.random.default_rng(SEMILLA).binomial(n.round().astype(int), p,
+                                                    size=(REPS, len(n)))
     pr, mu = b / n, b.sum(1) / n.sum()
     r = pr / mu[:, None]
     theil = 1000 * (n / n.sum() * np.where(r > 0, r * np.log(np.where(r > 0, r, 1)),
                                            0.0)).sum(1)
-    ref = (np.where(elegible, pr, np.inf).min(1) if es_ref is None
-           else b[:, es_ref].sum(1) / n[es_ref].sum())
-    paf = 100 * (mu - ref) / mu
+    if not simulada:
+        # sortear los casos suma ruido, y el ruido sube el Theil: se descuenta lo
+        # que sube en promedio (la mitad de la varianza relativa entre dptos)
+        N, m = n.sum(), n @ p / n.sum()
+        theil = theil - 500 * ((1 - n / N) * p * (1 - p)).sum() / (N * m ** 2)
+    paf = 100 * (mu - _ref_replicas(b, n, elegible, es_ref)) / mu
     lim = lambda x: np.percentile(x, [2.5, 97.5]) if np.isfinite(x).all() else (np.nan,) * 2
     (t0, t1), (f0, f1) = lim(theil), lim(paf)
     return {"theil_li": t0, "theil_ls": t1, "paf_li": f0, "paf_ls": f1}
@@ -150,7 +209,17 @@ def _quinquenios(panel: pd.DataFrame) -> pd.DataFrame:
 
 # B. Quinquenios: RP/DP frente a la referencia y a la prevalencia de las 33
 
-def rt_dt_quinquenio(d: pd.DataFrame, fija: bool = False) -> pd.DataFrame:
+def _sumar_quinquenio(rep: pd.DataFrame | None, panel: pd.DataFrame):
+    """Las réplicas por dpto-año, sumadas a las filas de _quinquenios(panel)."""
+    return None if rep is None else (
+        rep.groupby([panel["dpto_res"], panel["departamento"], panel["quinq"]])
+        .sum().reset_index(drop=True))
+
+
+def rt_dt_quinquenio(d: pd.DataFrame, fija: bool = False,
+                     rep: pd.DataFrame | None = None) -> pd.DataFrame:
+    """`rep`: réplicas de replicas_ajustadas, para la prevalencia ajustada."""
+    rep = _sumar_quinquenio(rep, d)
     d = _quinquenios(d)
     d["li"], d["ls"] = cb.wilson(d["bpn_n"], d["con_peso"])
     g = d.groupby("quinq")
@@ -164,7 +233,7 @@ def rt_dt_quinquenio(d: pd.DataFrame, fija: bool = False) -> pd.DataFrame:
     d["dt"] = d["pct"] - d["ref"]
     d["rt_nac"] = d["pct"] / d["mu"]
     d["dt_nac"] = d["pct"] - d["mu"]
-    d = _ic_rt_dt(d, fija)
+    d = _ic_rt_dt(d, fija) if rep is None else _ic_replicas(d, "quinq", fija, rep)
     d["elegible"] = d["elegible"].astype(int)
     d["es_ref"] = d["es_ref"].astype(int)
     d["quinq"] = d["quinq"].map(QUINQ_ETQ)
@@ -186,11 +255,12 @@ def rt_dt_ancho(quinq: pd.DataFrame) -> pd.DataFrame:
     return d.sort_values("rt_prom", ascending=False).reset_index(drop=True)
 
 
-def rt_dt_anual(d: pd.DataFrame, fija: bool = False) -> pd.DataFrame:
+def rt_dt_anual(d: pd.DataFrame, fija: bool = False,
+                rep: pd.DataFrame | None = None) -> pd.DataFrame:
     d = _referencia(_con_elegible(d, MIN_ANUAL), "anio", fija)
     d["rt"] = d["pct"] / d["ref"]
     d["dt"] = d["pct"] - d["ref"]
-    d = _ic_rt_dt(d, fija)
+    d = _ic_rt_dt(d, fija) if rep is None else _ic_replicas(d, "anio", fija, rep)
     d["elegible"] = d["elegible"].astype(int)
     return d[["anio", "dpto_res", "departamento", "nacidos", "con_peso",
               "pct_falt", "elegible", "bpn_n", "pct", "ref", "rt", "rt_li", "rt_ls",
@@ -200,10 +270,11 @@ def rt_dt_anual(d: pd.DataFrame, fija: bool = False) -> pd.DataFrame:
 
 # C. Medidas resumen por periodo (programa resumen_desig del análisis)
 
-def resumen_desig(d: pd.DataFrame, periodo: str, tipo: str,
-                  fija: bool = False) -> dict:
+def resumen_desig(d: pd.DataFrame, periodo: str, tipo: str, fija: bool = False,
+                  rep: pd.DataFrame | None = None) -> dict:
     """Medidas de desigualdad de un periodo: mu, referencia (móvil o fija),
-    PAR/PAF, exceso, Theil y MLD ponderados por nacidos con peso, y extremos."""
+    PAR/PAF, exceso, Theil y MLD ponderados por nacidos con peso, y extremos.
+    `rep`: réplicas de los casos ajustados con las filas de `d`."""
     da = d.sort_values("dpto_res")
     W = da["con_peso"].sum()
     B = da["bpn_n"].sum()
@@ -234,10 +305,12 @@ def resumen_desig(d: pd.DataFrame, periodo: str, tipo: str,
         rt_el = pmax / ref
         dt_el = pmax - ref
     ic = _ic_resumen(da["con_peso"].to_numpy(float), da["pct"].to_numpy(float) / 100,
-                     da["elegible"].to_numpy(bool), es_ref)
-    # Sortear los casos suma ruido y el ruido siempre sube el Theil: el IC
-    # percentil queda corrido hacia arriba (cubre ~80 %). El básico lo descuenta.
-    ic["theil_li"], ic["theil_ls"] = 2 * theil - ic["theil_ls"], 2 * theil - ic["theil_li"]
+                     da["elegible"].to_numpy(bool), es_ref,
+                     None if rep is None else rep.loc[da.index].to_numpy().T)
+    if rep is None:
+        # Sortear los casos suma ruido y el ruido siempre sube el Theil: el IC
+        # percentil queda corrido hacia arriba (cubre ~80 %). El básico lo descuenta.
+        ic["theil_li"], ic["theil_ls"] = 2 * theil - ic["theil_ls"], 2 * theil - ic["theil_li"]
     paf = 100 * (mu - ref) / mu
     assert ic["theil_li"] <= theil <= ic["theil_ls"], f"Theil fuera de su IC ({periodo})"
     assert np.isnan(paf) or ic["paf_li"] <= paf <= ic["paf_ls"], \
@@ -250,14 +323,16 @@ def resumen_desig(d: pd.DataFrame, periodo: str, tipo: str,
             "rt_ext_el": rt_el, "dt_ext_el": dt_el}
 
 
-def medidas_resumen(panel: pd.DataFrame, fija: bool = False) -> pd.DataFrame:
+def medidas_resumen(panel: pd.DataFrame, fija: bool = False,
+                    rep: pd.DataFrame | None = None) -> pd.DataFrame:
     filas = []
-    quinq = _quinquenios(panel)
+    quinq, rep_q = _quinquenios(panel), _sumar_quinquenio(rep, panel)
     for q, etq in QUINQ_ETQ.items():
-        filas.append(resumen_desig(quinq[quinq["quinq"] == q], etq, "Quinquenio", fija))
+        filas.append(resumen_desig(quinq[quinq["quinq"] == q], etq, "Quinquenio", fija,
+                                   rep_q))
     for anio in range(cb.ANIO_INI, cb.ANIO_FIN + 1):
         d_anio = _con_elegible(panel[panel["anio"] == anio], MIN_ANUAL)
-        filas.append(resumen_desig(d_anio, str(anio), "Año", fija))
+        filas.append(resumen_desig(d_anio, str(anio), "Año", fija, rep))
     return pd.DataFrame(filas)[
         ["periodo", "tipo", "mu", "ref", "dpto_ref", "par", "paf", "paf_li",
          "paf_ls", "exceso", "theil", "theil_li", "theil_ls", "mld", "pmax", "dpto_max", "pmin", "dpto_min", "rt_ext",
@@ -326,9 +401,8 @@ def sensibilidad_altitud(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFr
             p = panel_ajustado(celdas.assign(**{col: valores}), panel, col)
             bajos = _pct_dpto(p, siempre, cb.ANIO_INI, cb.ANIO_FIN).nsmallest(len(DPTOS_REF))
             filas += [{"altitud": etq, "medellin_m": metros, "periodo": s["periodo"],
-                       **{c: s[c] for c in ("theil", "theil_li", "theil_ls")},
-                       "theil_pct_crudo": 100 * s["theil"] / c0,
-                       **{c: s[c] for c in ("ref", "paf", "paf_li", "paf_ls")},
+                       "theil": s["theil"], "theil_pct_crudo": 100 * s["theil"] / c0,
+                       "ref": s["ref"], "paf": s["paf"],
                        "grupo_es_mas_bajo": int(set(bajos.index) == set(DPTOS_REF)),
                        "mas_bajos": ", ".join(cb.DPTO_NOM[c] for c in bajos.index)}
                       for s, c0 in zip(periodos(p), crudo)]
@@ -429,7 +503,8 @@ def grafico_g8(resumen: pd.DataFrame, resumen_aj: pd.DataFrame):
     fig.suptitle("Desigualdad departamental del BPN, 2005-2024", fontsize=12)
     fig.text(0.01, 0.005,
              "Theil ponderado por nacidos con peso conocido. PAF frente a la referencia "
-             "fija (seis departamentos). Bandas: IC 95 % por simulación binomial.\n"
+             "fija (seis departamentos). Bandas: IC 95 %; en la ajustada incluyen la "
+             "incertidumbre del ajuste.\n"
              "Fuente: DANE, Estadísticas Vitales. Cálculos propios.", fontsize=7)
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     return fig
@@ -443,17 +518,17 @@ LOG = "log_02_objetivo2"
 def calcular(celdas: pd.DataFrame) -> dict:
     """Tablas del objetivo 2; las claves con "_" son intermedias (no van al xlsx)."""
     panel = panel_dpto_anio(celdas)
-    panel_aj = panel_ajustado(celdas, panel)
+    panel_aj, rep_aj = panel_ajustado(celdas, panel), replicas_ajustadas(celdas, panel)
     r = {}
     # hojas sin sufijo: crudas; "_aj": ajustadas por altitud y edad materna;
     # "_fija": con la referencia fija (las principales son las "_aj_fija")
     for fija in (False, True):
-        for suf, p in [("", panel), ("_aj", panel_aj)]:
+        for suf, p, rep in [("", panel, None), ("_aj", panel_aj, rep_aj)]:
             suf += "_fija" if fija else ""
-            quinq = rt_dt_quinquenio(p, fija)
+            quinq = rt_dt_quinquenio(p, fija, rep)
             r |= {f"RP_DP_quinquenio{suf}": quinq, f"RP_DP_ancho{suf}": rt_dt_ancho(quinq),
-                  f"RP_DP_anual{suf}": rt_dt_anual(p, fija),
-                  f"Medidas_resumen{suf}": medidas_resumen(p, fija)}
+                  f"RP_DP_anual{suf}": rt_dt_anual(p, fija, rep),
+                  f"Medidas_resumen{suf}": medidas_resumen(p, fija, rep)}
     return {**r, "PAF_referencias": paf_referencias(panel, panel_aj),
             "Sensibilidad_altitud": sensibilidad_altitud(celdas, panel),
             "Referencia_fija": referencia_fija(celdas, panel, panel_aj),

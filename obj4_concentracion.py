@@ -5,7 +5,8 @@
 #  (1997). Inferencia: bootstrap por departamento (1.000 réplicas; pareado
 #  para la diferencia entre trienios) con IC 95 % percentil. Estandarización
 #  indirecta por altitud del municipio y edad materna mediante un modelo de
-#  Poisson con efectos fijos de departamento.
+#  Poisson con efectos fijos de departamento, que se vuelve a estimar en cada
+#  réplica: el IC de lo estandarizado incluye la incertidumbre del ajuste.
 #
 #  Enfoque de superpoblación: los 33 departamentos se tratan como una
 #  realización de un proceso; el bootstrap por departamento mide la
@@ -54,6 +55,21 @@ _REF_STD = {"alt_cat": 1, "edad6": 2}     # categorías de referencia del modelo
 
 
 _ajuste_altitud = None      # caché del modelo: un único ajuste por corrida
+_replicas = None            # caché de replicas_altitud
+
+
+def _diseno_altitud(d: pd.DataFrame, alt: str = "alt_cat"):
+    """Celdas (año, dpto, altitud, edad) con peso y su matriz de diseño."""
+    k = (d[d[alt].notna() & d["edad6"].notna()]
+         .groupby(["anio", "dpto_res", alt, "edad6"], as_index=False)
+         [["con_peso", "bpn_n"]].sum())
+    k = k[k["con_peso"] > 0].reset_index(drop=True)
+    X = pd.concat([pd.get_dummies(k[c].astype(int), prefix=c, dtype=float)
+                   .drop(columns=f"{c}_{ref}")
+                   for c, ref in [*_REF_STD.items(), ("anio", int(k["anio"].min())),
+                                  ("dpto_res", cb.DPTOS_VALIDOS[0])] if c in k]
+                  + ([k["alt_km"]] if alt == "alt_km" else []), axis=1)
+    return k, sm.add_constant(X)
 
 
 def _modelo_altitud(d: pd.DataFrame, alt: str = "alt_cat"):
@@ -74,16 +90,8 @@ def _modelo_altitud(d: pd.DataFrame, alt: str = "alt_cat"):
              float((d[alt].astype(float) * d["con_peso"]).sum()))
     if _ajuste_altitud is not None and _ajuste_altitud[0] == clave:
         return _ajuste_altitud[1]
-    k = (d[d[alt].notna() & d["edad6"].notna()]
-         .groupby(["anio", "dpto_res", alt, "edad6"], as_index=False)
-         [["con_peso", "bpn_n"]].sum())
-    k = k[k["con_peso"] > 0]
-    X = pd.concat([pd.get_dummies(k[c].astype(int), prefix=c, dtype=float)
-                   .drop(columns=f"{c}_{ref}")
-                   for c, ref in [*_REF_STD.items(), ("anio", int(k["anio"].min())),
-                                  ("dpto_res", cb.DPTOS_VALIDOS[0])] if c in k]
-                  + ([k["alt_km"]] if alt == "alt_km" else []), axis=1)
-    res = sm.GLM(k["bpn_n"], sm.add_constant(X), family=sm.families.Poisson(),
+    k, X = _diseno_altitud(d, alt)
+    res = sm.GLM(k["bpn_n"], X, family=sm.families.Poisson(),
                  offset=np.log(k["con_peso"])).fit(
         cov_type="cluster", cov_kwds={"groups": k["dpto_res"].to_numpy()})
     _ajuste_altitud = (clave, res)
@@ -117,6 +125,66 @@ def estandarizar_indirecta(d: pd.DataFrame, alt: str = "alt_cat") -> pd.DataFram
     assert np.isclose(esp.sum(), casos.sum()), "esperados != observados"
     return d.assign(n_s=d["con_peso"].where(dentro, 0.0), casos_s=casos,
                     esperado_s=esp)
+
+
+def _poisson(X: np.ndarray, y: np.ndarray, n: np.ndarray, w: np.ndarray,
+             b: np.ndarray) -> np.ndarray:
+    """Coeficientes del Poisson con exposición `n` y pesos `w` por mínimos
+    cuadrados reponderados, desde `b`. Con lstsq, las indicadoras de un
+    departamento que no está en la muestra se quedan en su valor inicial."""
+    for _ in range(50):
+        mu = np.exp(X @ b) * n
+        paso = np.linalg.lstsq((X * (w * mu)[:, None]).T @ X, X.T @ (w * (y - mu)),
+                               rcond=None)[0]
+        b = b + paso
+        if np.abs(paso).max() < 1e-8:
+            return b
+    raise RuntimeError("el Poisson de la altitud no convergió")
+
+
+def reestimar_altitud(d: pd.DataFrame, veces: np.ndarray) -> dict:
+    """Repite la estandarización con el modelo estimado en otras muestras de
+    departamentos y aplicado siempre a los 33. `veces` (muestras x 33): cuántas
+    veces entra cada departamento de cb.DPTOS_VALIDOS en cada muestra.
+
+    Devuelve `panel` (dpto-año con n_s y casos_s), `esperado` (muestras x filas
+    de panel, reescalado por año como en estandarizar_indirecta) y `rp_alto`
+    (RP a 2.500 m o más de cada muestra)."""
+    k, X = _diseno_altitud(d)
+    b0 = _modelo_altitud(d).params.to_numpy()
+    ef = X.columns.str.startswith(("alt_cat_", "edad6_"))
+    alto = X.columns.get_loc("alt_cat_6")
+    X, y, n = X.to_numpy(), k["bpn_n"].to_numpy(float), k["con_peso"].to_numpy(float)
+    dpto = np.searchsorted(cb.DPTOS_VALIDOS, k["dpto_res"])
+    g = k.groupby(["dpto_res", "anio"])
+    fila = g.ngroup().to_numpy()
+    s = (g[["con_peso", "bpn_n"]].sum().reset_index()
+         .rename(columns={"con_peso": "n_s", "bpn_n": "casos_s"}))
+    anio = pd.get_dummies(s["anio"]).to_numpy(float)              # filas x años
+    esperado, rp_alto = np.empty((len(veces), len(s))), np.empty(len(veces))
+    for i, v in enumerate(veces):
+        w = v[dpto].astype(float)
+        en = w > 0
+        b = _poisson(X[en], y[en], n[en], w[en], b0)
+        e = np.bincount(fila, n * np.exp(X[:, ef] @ b[ef]))
+        esperado[i] = e * (anio @ ((s["casos_s"] @ anio) / (e @ anio)))
+        rp_alto[i] = np.exp(b[alto])
+    return {"panel": s, "esperado": esperado, "rp_alto": rp_alto}
+
+
+def replicas_altitud(d: pd.DataFrame) -> dict:
+    """Bootstrap por departamento de la estandarización: REPS muestras de 33
+    departamentos con reemplazo (`idx`, posiciones en cb.DPTOS_VALIDOS), cada
+    una con su modelo de altitud y edad (reestimar_altitud). Lo comparten los
+    objetivos 2 y 4 y se calcula una vez por corrida."""
+    global _replicas
+    clave = (len(d), float(d["con_peso"].sum()), float(d["bpn_n"].sum()))
+    if _replicas is None or _replicas[0] != clave:
+        G = len(cb.DPTOS_VALIDOS)
+        idx = np.random.default_rng(SEMILLA).integers(0, G, size=(REPS, G))
+        veces = np.array([np.bincount(i, minlength=G) for i in idx])
+        _replicas = (clave, {"idx": idx, **reestimar_altitud(d, veces)})
+    return _replicas[1]
 
 
 def efecto_altitud_edad(celdas: pd.DataFrame) -> pd.DataFrame:

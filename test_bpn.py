@@ -17,6 +17,8 @@
 #  13. _ajustar: mismos coeficientes y errores que statsmodels sin sumar celdas
 #  14. bootstrap_ic: cada réplica es ic_conc de los departamentos sorteados
 #  15. wilson, estandarizar_edad y apc_poisson contra cuentas hechas aparte
+#  16. reestimar_altitud: con cada departamento una vez, la estandarización de
+#      siempre; con repetidos, el modelo ajustado a los datos repetidos
 
 import warnings
 from pathlib import Path
@@ -274,6 +276,38 @@ def test_estandarizacion_altitud():
     for alt, p in aj.items():
         ajustada = p["bpn_n"] / p["con_peso"]
         assert np.allclose(ajustada, ajustada.iloc[0]), (alt, ajustada.tolist())
+
+
+def _celdas_altitud():
+    """Cuatro dptos, dos años, tres alturas y dos edades, con azar."""
+    d = pd.DataFrame([{"anio": a, "dpto_res": dp, "alt_cat": alt, "edad6": e,
+                       "con_peso": 1000.0 * (1 + (dp + alt + e) % 4)}
+                      for a in (2005, 2006) for dp in (5, 8, 11, 13)
+                      for alt in (1, 4, 6) for e in (1, 2)])
+    tasa = 0.07 * (1 + 0.1 * d["alt_cat"]) * (1 + d["dpto_res"] / 50)
+    return d.assign(n=d["con_peso"], bpn_n=np.random.default_rng(4).poisson(
+        d["con_peso"] * tasa).astype(float))
+
+
+def test_reestimar_altitud():
+    from obj2_desigualdades import _casos_ajustados, panel_ajustado, panel_dpto_anio
+    from obj4_concentracion import _modelo_altitud, estandarizar_indirecta, reestimar_altitud
+    d = _celdas_altitud()
+    veces = np.zeros((2, len(cb.DPTOS_VALIDOS)), int)
+    veces[0] = 1
+    veces[1, [0, 1, 2]] = 1, 2, 1                    # Atlántico dos veces, sin Bolívar
+    assert cb.DPTOS_VALIDOS[:4] == [5, 8, 11, 13]
+    r = reestimar_altitud(d, veces)
+    igual = estandarizar_indirecta(d).groupby(["dpto_res", "anio"])["esperado_s"].sum()
+    assert np.allclose(r["esperado"][0], igual)
+    panel = panel_dpto_anio(d)
+    s = r["panel"]
+    aj = _casos_ajustados(panel, s, s["casos_s"].to_numpy()[None, :], r["esperado"][:1])
+    assert np.allclose(aj[0], panel_ajustado(d, panel)["bpn_n"])
+    # el dpto repetido entra dos veces, con el mismo efecto fijo
+    repetido = pd.concat([d[d["dpto_res"].ne(13)], d[d["dpto_res"].eq(8)]])
+    b = _modelo_altitud(repetido).params
+    assert np.isclose(r["rp_alto"][1], np.exp(b["alt_cat_6"]))
 
 
 def test_atribucion_gestacion():
