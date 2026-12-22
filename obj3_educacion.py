@@ -488,8 +488,8 @@ def calcular(celdas: pd.DataFrame) -> dict:
         "RP_sensibilidad": rp_sensibilidad(celdas, c),
         "RII_tendencia": rii_tendencia(c),
         "Completitud_anual": completitud_anual(celdas),
-        "_est_educ": estandarizada_anio(c, pesos, "educ4", 2005),
-        "_est_reg": estandarizada_anio(c, pesos, "regimen", 2008),
+        "Anual_por_educacion": estandarizada_anio(c, pesos, "educ4", 2005),
+        "Anual_por_regimen": estandarizada_anio(c, pesos, "regimen", 2008),
         "_n_celdas": len(c),
     }
 
@@ -522,11 +522,11 @@ def graficos(r: dict) -> dict:
             "Fuente: DANE, EEVV. Cálculos propios.")
     return {
         "G9_BPN_educacion_estandarizada": grafico_estand(
-            r["_est_educ"], "educ4", 2005,
+            r["Anual_por_educacion"], "educ4", 2005,
             "BPN según nivel educativo de la madre, 2005-2024",
             {1: "#A50026", 2: "#F46D43", 3: "#74ADD1", 4: "#313695"}, nota),
         "G10_BPN_regimen_estandarizada": grafico_estand(
-            r["_est_reg"], "regimen", 2008,
+            r["Anual_por_regimen"], "regimen", 2008,
             "BPN según régimen de afiliación de la madre, 2008-2024",
             {1: "#313695", 2: "#A50026", 3: "#888888"}, nota, trazo3="--"),
     }
