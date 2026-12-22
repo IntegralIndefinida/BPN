@@ -188,7 +188,9 @@ def test_apc_poisson():
     import statsmodels.api as sm
     d = pd.DataFrame({"anio": np.arange(2005, 2015), "con_peso": 1e5})
     exacto = d.assign(bpn_n=8000 * 1.02 ** (d["anio"] - 2005))
-    assert np.isclose(cb.apc_poisson(exacto)["apc"], 2)
+    with warnings.catch_warnings():          # el ajuste es exacto a propósito
+        warnings.simplefilter("ignore")
+        assert np.isclose(cb.apc_poisson(exacto)["apc"], 2)
     d["bpn_n"] = np.random.default_rng(2).poisson(exacto["bpn_n"])
     X = sm.add_constant((d["anio"] - 2010).to_numpy(float))
     mu = sm.GLM(d["bpn_n"], X, family=sm.families.Poisson(),
