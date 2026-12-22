@@ -11,6 +11,8 @@
 #  El bloque C10 acota el aporte de las madres nacidas en Venezuela.
 #  Salidas: Objetivo1_Evolucion_BPN.xlsx, G1 y G12-G15 png y el log.
 
+import functools
+
 import numpy as np
 import pandas as pd
 
@@ -397,6 +399,7 @@ RESULTADOS_GEST = [("28 a 37 sem.", "n_2837", cb.ANIO_INI),
                    ("37 sem.", "n_37", ANIOS_CIE[0])]
 
 
+@functools.cache      # también la usan los complementos; no modificar el resultado
 def tabla_parto() -> pd.DataFrame:
     """Nacidos con peso y gestación conocidos por año, semanas, grupo de peso
     y los factores del parto y de la madre (una sola tabulación). Los
