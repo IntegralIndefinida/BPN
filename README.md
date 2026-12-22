@@ -146,9 +146,9 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 - Semanas de gestación: `T_GES` agrupa 28-37 semanas. La semana 37 se separa
   del pretérmino (28-36) cruzándola con `T_GES_AGRU_CIE` (`prematuro` en
   `dane-data`), que falta en 2005-2007, 2012, 2013 y 2020.
-- La validación del ordenamiento contra NBI/IPM (hoja `Validacion_proxy`) se
-  omite con un aviso si no existe la plantilla
-  `datos/nbi_ipm_departamentos.csv`.
+- La validación del ordenamiento (hoja `Validacion_proxy`) compara el % de madres
+  no afiliadas al contributivo y el % subsidiado de 2018 con la pobreza
+  multidimensional (IPM) de 2018, de `datos/nbi_ipm_departamentos.csv`.
 - La variante anual "Sin Bogotá" no tiene bootstrap en el gráfico G2; el
   bootstrap completo está en los trienios y la
   diferencia pareada.

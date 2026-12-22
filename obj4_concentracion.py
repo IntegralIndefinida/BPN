@@ -589,32 +589,19 @@ def grafico_g2(boot: pd.DataFrame, anual: pd.DataFrame):
     return fig
 
 
-# E. Validación del ordenamiento contra NBI/IPM (si existe la plantilla)
+# E. Validación del ordenamiento contra la pobreza multidimensional (IPM) de 2018
 
-def validacion_proxy(panel: pd.DataFrame) -> pd.DataFrame | None:
-    ruta = cb.DATOS / "nbi_ipm_departamentos.csv"
-    if not ruta.exists():
-        print("No se encontró la plantilla NBI/IPM "
-              "(datos/nbi_ipm_departamentos.csv); se omite la validación.")
-        return None
-    val = pd.read_csv(ruta)
-    val["dpto_res"] = pd.to_numeric(val["dpto_res"], errors="coerce").astype("Int64")
-    d = panel[panel["anio"].isin([2008, 2018])][["dpto_res", "anio", "pct_nc", "pct_sub"]]
-    d = d.pivot(index="dpto_res", columns="anio", values=["pct_nc", "pct_sub"])
-    d.columns = [f"{e}{a}" for e, a in d.columns]
-    d = d.reset_index().merge(val, on="dpto_res", how="left")
+def validacion_proxy(panel: pd.DataFrame) -> pd.DataFrame:
+    """Correlación de Spearman, entre departamentos, del % no contributivo y del
+    % subsidiado de 2018 con el IPM de 2018."""
     from scipy.stats import spearmanr
+    ipm = pd.read_csv(cb.DATOS / "nbi_ipm_departamentos.csv", usecols=["dpto_res", "ipm_2018"])
+    d = panel[panel["anio"].eq(2018)].merge(ipm, on="dpto_res", validate="one_to_one")
     filas = []
-    for a, b in [("pct_nc2008", "nbi_2005"), ("pct_nc2018", "nbi_2018"),
-                 ("pct_nc2018", "ipm_2018"), ("pct_sub2008", "nbi_2005"),
-                 ("pct_sub2018", "nbi_2018"), ("pct_sub2018", "ipm_2018")]:
-        if b not in d or d[[a, b]].dropna().shape[0] < 5:
-            print(f"  {b}: sin datos suficientes en la plantilla; se omite.")
-            continue
-        par = d[[a, b]].dropna()
-        rho, pv = spearmanr(par[a], par[b])
-        filas.append({"indicador": a, "referencia": b, "rho": rho, "p": pv,
-                      "N": len(par)})
+    for col in ("pct_nc", "pct_sub"):
+        rho, pv = spearmanr(d[col], d["ipm_2018"])
+        filas.append({"indicador": f"{col}2018", "referencia": "ipm_2018", "rho": rho,
+                      "p": pv, "N": len(d)})
     return pd.DataFrame(filas)
 
 
@@ -628,7 +615,7 @@ def calcular(celdas: pd.DataFrame) -> dict:
     panel = panel_obj4(celdas)
     trienios = trienio_agregar(panel)
     pre = trienio_agregar(panel, (2019, 2021))
-    r = {
+    return {
         "Panel_dpto_anio": panel,
         "C_anual_variantes": C_anual(panel),
         "C_anual_bootstrap": C_anual_bootstrap(panel),
@@ -639,11 +626,8 @@ def calcular(celdas: pd.DataFrame) -> dict:
         "Orden_dptos_trienios": orden_dptos(trienios),
         "Efecto_altitud_edad": efecto_altitud_edad(celdas),
         "_curvas": curvas_datos(trienios),
+        "Validacion_proxy": validacion_proxy(panel),
     }
-    valid = validacion_proxy(panel)
-    if valid is not None:
-        r["Validacion_proxy"] = valid
-    return r
 
 
 def imprimir(r: dict) -> None:
