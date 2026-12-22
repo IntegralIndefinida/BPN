@@ -231,21 +231,13 @@ def rii_sii(celdas: pd.DataFrame, a0: int, a1: int, resultado: str) -> pd.DataFr
     y, n = RESULTADOS[resultado]
     d = celdas[celdas["anio"].between(a0, a1) & (celdas["regimen"] != 9)
                & (celdas["alt_cat"] != 9) & (celdas[n] > 0)]
-    X = sm.add_constant(pd.concat([d["ridit"].rename("ridit"), *_controles_m4(d)],
-                                  axis=1).astype(float), has_constant="add")
-    gc.collect()                                               # ver _ajustar
-    grupos = {"groups": d["dpto_res"].to_numpy(),
-              "use_correction": True, "df_correction": True}
+    X = pd.concat([d["ridit"], *_controles_m4(d)], axis=1)
+    b, se, _, _ = _ajustar(d, y, X, n)
+    lineal = sm.WLS(d[y] / d[n], sm.add_constant(X), weights=d[n]).fit(
+        cov_type="cluster", cov_kwds={"groups": d["dpto_res"].to_numpy()})
     filas = []
-    for titulo, aj in [
-        ("RII", sm.GLM(d[y].astype(float), X, family=sm.families.Poisson(),
-                       offset=np.log(d[n].astype(float))).fit(cov_type="cluster",
-                                                              cov_kwds=grupos)),
-        ("SII (pp)", sm.WLS((d[y] / d[n]).astype(float), X,
-                            weights=d[n].astype(float)).fit(cov_type="cluster",
-                                                            cov_kwds=grupos)),
-    ]:
-        k, s = float(aj.params["ridit"]), float(aj.bse["ridit"])
+    for titulo, k, s in [("RII", b["ridit"], se["ridit"]),
+                         ("SII (pp)", lineal.params["ridit"], lineal.bse["ridit"])]:
         p = 2 * norm.sf(abs(k / s))
         if titulo == "RII":
             fuera = {"valor": np.exp(k), "li": np.exp(k - Z95 * s),
@@ -313,14 +305,10 @@ def rp_sensibilidad(celdas: pd.DataFrame, c: pd.DataFrame) -> pd.DataFrame:
       M6a  M4s en la muestra con paridad, etnia y área conocidas (la etnia
            falta en 2005-2007, 2012 y 2013).
       M6b  M6a + paridad + etnia + área."""
-    def ajuste(d):
-        return [_dummies(d, "edad6", 2), _dummies(d, "anio", int(d["anio"].min())),
-                _dummies(d, "alt_cat", 1), _dummies(d, "dpto_res", 5)]
-
     filas = []
 
     def modelo(nombre, d, niveles=(1, 2, 3), extra=()):
-        X = pd.concat([_dummies(d, "educ4", 4), *ajuste(d),
+        X = pd.concat([_dummies(d, "educ4", 4), *_controles_m4(d)[1:],   # sin régimen
                        *[_dummies(d, v, EXTRA[v][1]) for v in extra]], axis=1)
         for resultado, (y, n) in RESULTADOS.items():
             k = d[d[n] > 0]

@@ -348,9 +348,8 @@ def modelo_misma_muestra(celdas: pd.DataFrame) -> pd.DataFrame:
     c = o3.celdas_obj3(celdas)
     d = c[(c["anio"] >= 2008) & (c["educ4"] != 9) & (c["regimen"] != 9)
           & (c["alt_cat"] != 9)]
-    base = [o3._dummies(d, "educ4", 4), o3._dummies(d, "edad6", 2),
-            o3._dummies(d, "anio", 2008)]
-    lugar = [o3._dummies(d, "alt_cat", 1), o3._dummies(d, "dpto_res", 5)]
+    _, edad, anio, *lugar = o3._controles_m4(d)
+    base = [o3._dummies(d, "educ4", 4), edad, anio]
     filas = []
     for modelo, X in [("Edad y año (muestra de M4)", base),
                       ("Edad, año, altitud y EF de departamento", base + lugar)]:
@@ -368,14 +367,6 @@ def modelo_misma_muestra(celdas: pd.DataFrame) -> pd.DataFrame:
 
 G_POR_KM = 102.0                       # g por 1.000 m (Jensen & Moore 1997)
 LIM_PESO = [0, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000]   # 8 grupos del DANE
-
-
-def _poisson_fe(k: pd.DataFrame, cat: list[str], cont: list[str]):
-    X = pd.concat([pd.get_dummies(k[c].astype(int), prefix=c, dtype=float, drop_first=True)
-                   for c in [*cat, "anio", "dpto_res"]] + [k[cont]], axis=1)
-    return sm.GLM(k["bpn_n"], sm.add_constant(X), family=sm.families.Poisson(),
-                  offset=np.log(k["con_peso"])).fit(
-        cov_type="cluster", cov_kwds={"groups": k["dpto_res"].to_numpy()})
 
 
 def prevalencia_desplazada(pct_grupos, delta_g: float) -> float:
@@ -405,13 +396,15 @@ def altitud_sensibilidad(celdas: pd.DataFrame) -> pd.DataFrame:
                               ("Categorías + área de residencia", ["alt_cat", "edad6", "area2"], []),
                               ("Altitud continua", ["edad6"], ["alt_km"]),
                               ("Altitud continua + área de residencia", ["edad6", "area2"], ["alt_km"])]:
-        r = _poisson_fe(k, cat, cont)
-        b, se = (r.params["alt_cat_6"], r.bse["alt_cat_6"]) if not cont else \
-                (r.params["alt_km"] * dif_km, r.bse["alt_km"] * dif_km)
+        X = pd.concat([*(o3._dummies(k, c, int(k[c].min()))
+                         for c in [*cat, "anio", "dpto_res"]), k[cont]], axis=1)
+        coef, ee, _, _ = o3._ajustar(k, "bpn_n", X, "con_peso")
+        var, escala = ("alt_km", dif_km) if cont else ("alt_cat_6", 1.0)
+        b, se = coef[var] * escala, ee[var] * escala
         filas.append({"modelo": nombre, "rp_2500_vs_500": np.exp(b),
                       "li": np.exp(b - 1.96 * se), "ls": np.exp(b + 1.96 * se),
-                      "rp_por_1000m": np.exp(r.params["alt_km"]) if cont else np.nan,
-                      "rp_area_rural": np.exp(r.params["area2_2"]) if "area2" in cat else np.nan})
+                      "rp_por_1000m": np.exp(coef["alt_km"]) if cont else np.nan,
+                      "rp_area_rural": np.exp(coef["area2_2"]) if "area2" in cat else np.nan})
     # Predicción con un desplazamiento de toda la distribución de <500 m
     pg = cb.conteos(["peso_grupo", "mpio_residencia"])
     pg = pg.assign(cod_mpio=pd.to_numeric(pg["mpio_residencia"].astype(str), errors="coerce"))
