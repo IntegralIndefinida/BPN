@@ -24,6 +24,8 @@
 #  no se mezclan con la serie principal.
 #  Salidas: Objetivo3_Educacion_Regimen_BPN.xlsx, G9, G10 y log.
 
+import gc
+
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
@@ -105,6 +107,7 @@ def _dummies(df: pd.DataFrame, col: str, ref: int) -> pd.DataFrame:
 def _ajustar(df: pd.DataFrame, y: str, X: pd.DataFrame, expo: str):
     """GLM Poisson con exposición log; errores agrupados por departamento.
     Devuelve (coeficientes, errores estándar, N celdas, #dptos)."""
+    gc.collect()      # statsmodels deja ciclos: sin esto se acumula cada ajuste
     X = sm.add_constant(X.reindex(df.index).astype(float), has_constant="add")
     res = sm.GLM(df[y].astype(float), X, family=sm.families.Poisson(),
                  offset=np.log(df[expo].astype(float))).fit(
@@ -230,6 +233,7 @@ def rii_sii(celdas: pd.DataFrame, a0: int, a1: int, resultado: str) -> pd.DataFr
                & (celdas["alt_cat"] != 9) & (celdas[n] > 0)]
     X = sm.add_constant(pd.concat([d["ridit"].rename("ridit"), *_controles_m4(d)],
                                   axis=1).astype(float), has_constant="add")
+    gc.collect()                                               # ver _ajustar
     grupos = {"groups": d["dpto_res"].to_numpy(),
               "use_correction": True, "df_correction": True}
     filas = []
@@ -361,6 +365,7 @@ def _p_wild(d: pd.DataFrame, y: str, n: str, X: pd.DataFrame, nulos: list[str],
     cambia al azar el signo del puntaje de cada departamento (Rademacher) y se
     recalcula el estadístico de puntaje. Con 33 departamentos, la prueba de
     Wald con la covarianza agrupada rechaza de más."""
+    gc.collect()                                               # ver _ajustar
     X = sm.add_constant(X.astype(float), has_constant="add")
     yv, off = d[y].to_numpy(float), np.log(d[n].to_numpy(float))
     mu = sm.GLM(yv, X.drop(columns=nulos), family=sm.families.Poisson(),
