@@ -409,6 +409,33 @@ def sensibilidad_altitud(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFr
     return pd.DataFrame(filas)
 
 
+def altitud_sin_departamento(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFrame:
+    """¿De qué departamentos depende el efecto de la altitud? Reestima el modelo
+    sin cada uno de los cuatro con más nacidos a 2.500 m o más y aplica el
+    resultado a los 33. La primera fila de cada periodo usa todos."""
+    alto = (celdas["con_peso"].where(celdas["alt_cat"].eq(6), 0)
+            .groupby(celdas["dpto_res"]).sum().reindex(cb.DPTOS_VALIDOS))
+    sin = [None, *alto.nlargest(4).index]
+    r = reestimar_altitud(celdas[celdas["dpto_res"].gt(0)],
+                          np.array([[int(c != s) for c in cb.DPTOS_VALIDOS] for s in sin]))
+    casos = np.tile(r["panel"]["casos_s"].to_numpy(float), (len(sin), 1))
+    aj = _casos_ajustados(panel, r["panel"], casos, r["esperado"])
+    crudo = medidas_resumen(panel, True).set_index("periodo")["theil"]
+    filas = []
+    for i, s in enumerate(sin):
+        p = panel.assign(bpn_n=aj[i])
+        rp = rt_dt_ancho(rt_dt_quinquenio(p, True)).set_index("dpto_res")
+        for k, d in _quinquenios(p).groupby("quinq"):
+            m = resumen_desig(d, QUINQ_ETQ[k], "Quinquenio", True)
+            filas.append({"modelo_sin": cb.DPTO_NOM[s] if s else "Ninguno",
+                          "pct_nacidos_alto": 100 * alto[s] / alto.sum() if s else np.nan,
+                          "rp_2500_vs_500": r["rp_alto"][i], "periodo": m["periodo"],
+                          "rp_bogota": rp.loc[11, f"rt{k}"], "rp_la_guajira": rp.loc[44, f"rt{k}"],
+                          "paf": m["paf"], "theil": m["theil"],
+                          "theil_pct_crudo": 100 * m["theil"] / crudo[m["periodo"]]})
+    return pd.DataFrame(filas).sort_values("periodo", kind="stable").reset_index(drop=True)
+
+
 def referencia_fija(celdas: pd.DataFrame, panel: pd.DataFrame,
                     panel_aj: pd.DataFrame) -> pd.DataFrame:
     """Validación de DPTOS_REF: prevalencia ajustada de cada miembro en toda
@@ -531,6 +558,7 @@ def calcular(celdas: pd.DataFrame) -> dict:
                   f"Medidas_resumen{suf}": medidas_resumen(p, fija, rep)}
     return {**r, "PAF_referencias": paf_referencias(panel, panel_aj),
             "Sensibilidad_altitud": sensibilidad_altitud(celdas, panel),
+            "Altitud_sin_departamento": altitud_sin_departamento(celdas, panel),
             "Referencia_fija": referencia_fija(celdas, panel, panel_aj),
             "_panel": panel}
 
@@ -559,6 +587,8 @@ def imprimir(r: dict) -> None:
           .pivot(index="referencia", columns="periodo", values="paf").round(1).to_string())
     print("\nTheil y PAF ajustados según cómo se mide la altitud:")
     print(r["Sensibilidad_altitud"].drop(columns="mas_bajos").round(1).to_string(index=False))
+    print("\nRP, Theil y PAF ajustados si un departamento no entra al modelo de la altitud:")
+    print(r["Altitud_sin_departamento"].round(2).to_string(index=False))
     for titulo, hoja in [("ajustadas, referencia fija [principal]", "Medidas_resumen_aj_fija"),
                          ("crudas, referencia fija", "Medidas_resumen_fija"),
                          ("crudas, referencia móvil", "Medidas_resumen"),
