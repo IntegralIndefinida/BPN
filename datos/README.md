@@ -13,8 +13,18 @@ los otros dos insumos del análisis.
 
 Columnas: `cod_mpio` (DIVIPOLA, 5 dígitos), `municipio`, `departamento`,
 `altitud_m`, `lugar_geonames` (lugar de GeoNames asignado), `distancia_km` y
-`tipo_empate`: `nombre` (1.062), `cercano` (33), `lejano` (26) y `asignado`
-(1). La mediana de `distancia_km` es 0,21 km y el máximo, 270 km.
+`tipo_empate`: `nombre` (1.061), `cercano` (33), `lejano` (26), `asignado`
+(1) y `oficial` (1). La mediana de `distancia_km` es 0,21 km y el máximo, 270 km.
+
+Medellín (`oficial`) no lleva la altitud de GeoNames (1.500 m) sino la de la
+[Alcaldía](https://www.medellin.gov.co/es/conoce-algunos-datos-generales-de-la-ciudad/)
+(1.479 m): con 1.500 quedaba justo en el límite de un grupo de altitud (van de
+500 en 500 m) y tiene el 4 % de los nacimientos. El Anuario Estadístico de
+Antioquia, que redondea, da 1.550 m. Se revisaron los municipios con al menos
+0,5 % de los nacimientos a 60 m o menos de un límite: Cali se dejó en 967 m,
+porque la Alcaldía publica entre 950 y 1.070 m según el punto, y a
+Bucaramanga, Villavicencio, Neiva, Bello, Pasto y Palmira las otras fuentes
+encontradas (no todas oficiales) los dejan en el mismo grupo.
 
 Los municipios que no están en el archivo reciben la media de su departamento
 ponderada por nacimientos (`_imputar_altitud` en `comun_bpn.py`).
