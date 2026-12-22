@@ -8,10 +8,11 @@
 #  4. _p_wild: el bootstrap wild distingue un efecto real de ninguno
 #  5. referencia fija del objetivo 2: códigos de DPTOS_REF y su prevalencia
 #  6. IC del Theil: cobertura cercana al 95 %
-#  7. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
-#  8. conteos: sin años explícitos usa 2005-2024 (no 2025)
-#  9. rii_sii: ajuste de M4, con régimen (2008-2024)
-#  10. _imputar_altitud: media del dpto tomada de la referencia 2005-2024
+#  7. estandarización por altitud y edad: quita su efecto entre dptos
+#  8. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
+#  9. conteos: sin años explícitos usa 2005-2024 (no 2025)
+#  10. rii_sii: ajuste de M4, con régimen (2008-2024)
+#  11. _imputar_altitud: media del dpto tomada de la referencia 2005-2024
 
 import warnings
 from pathlib import Path
@@ -153,6 +154,28 @@ def test_ic_theil():
     assert dentro >= 180, f"cobertura del IC del Theil: {dentro / 2} %"
 
 
+def test_estandarizacion_altitud():
+    """Tres dptos que solo difieren en cuánta gente vive en lo alto y en la edad
+    de las madres: la prevalencia cruda difiere y la ajustada es la misma."""
+    from obj2_desigualdades import panel_ajustado, panel_dpto_anio
+    alto = {5: 0.2, 8: 0.8, 11: 0.5}             # % de nacidos a 2.500 m o más
+    joven = {5: 0.3, 8: 0.5, 11: 0.1}            # % de madres menores de 20
+    d = pd.DataFrame([{"anio": a, "dpto_res": dp, "alt_cat": alt, "edad6": e,
+                       "n": 1e5 * (alto[dp] if alt == 6 else 1 - alto[dp])
+                            * (joven[dp] if e == 1 else 1 - joven[dp])}
+                      for a in (2005, 2006) for dp in alto for alt in (1, 6) for e in (1, 2)])
+    d["con_peso"] = d["n"]
+    d["bpn_n"] = d["n"] * 0.07 * np.where(d["alt_cat"] == 6, 1.5, 1) * np.where(
+        d["edad6"] == 1, 1.2, 1)
+    panel = panel_dpto_anio(d)
+    with warnings.catch_warnings():          # el ajuste es exacto a propósito
+        warnings.simplefilter("ignore")
+        aj = panel_ajustado(d, panel)
+    cruda, ajustada = panel["bpn_n"] / panel["con_peso"], aj["bpn_n"] / aj["con_peso"]
+    assert cruda.max() - cruda.min() > 0.01
+    assert np.allclose(ajustada, ajustada.iloc[0]), ajustada.tolist()
+
+
 def test_atribucion_gestacion():
     """Las tres convenciones reparten el mismo efecto de composición."""
     import obj1_evolucion as o1
@@ -232,6 +255,8 @@ if __name__ == "__main__":
     print("ok: referencia fija y móvil del objetivo 2")
     test_ic_theil()
     print("ok: cobertura del IC del Theil")
+    test_estandarizacion_altitud()
+    print("ok: la estandarización quita el efecto de la altitud y la edad")
     test_p_wild()
     print("ok: _p_wild (bootstrap wild por departamento)")
     test_atribucion_gestacion()
