@@ -11,7 +11,8 @@
 #  departamento y, por elegirse como mínimo, sesga el PAF hacia arriba.
 #  Todo se calcula con la prevalencia cruda y con la ajustada por altitud y
 #  edad materna (hojas "_aj"; la principal es la ajustada). IC 95 %: binomial
-#  (delta) para RP y DP; simulación binomial para Theil y PAF.
+#  (delta) para RP y DP; simulación binomial para Theil (intervalo básico) y
+#  PAF (percentil).
 #  Pendiente: descomponer la desigualdad entre departamentos y educación a la
 #  vez (el PAF departamental no dice cuánto es de cada una).
 #  Salidas: Objetivo2_Desigualdades_RT_DT.xlsx, G7 y G8 png, log.
@@ -118,8 +119,8 @@ def _ic_rt_dt(d: pd.DataFrame, fija: bool) -> pd.DataFrame:
 
 def _ic_resumen(n: np.ndarray, p: np.ndarray, elegible: np.ndarray,
                 es_ref: np.ndarray | None = None) -> dict:
-    """IC 95 % percentil de Theil y PAF por simulación binomial (REPS réplicas):
-    en cada una se sortean los casos de cada departamento, Binomial(n, p), y
+    """Percentiles 2,5 y 97,5 de Theil y PAF por simulación binomial (REPS
+    réplicas; resumen_desig los convierte en IC): en cada una se sortean los casos de cada departamento, Binomial(n, p), y
     se recalculan la media, la referencia y los dos índices. La referencia es
     la elegible mínima de la réplica o, con `es_ref`, la del grupo fijo."""
     b = np.random.default_rng(SEMILLA).binomial(n.round().astype(int), p,
@@ -229,6 +230,9 @@ def resumen_desig(d: pd.DataFrame, periodo: str, tipo: str,
         dt_el = pmax - ref
     ic = _ic_resumen(da["con_peso"].to_numpy(float), da["pct"].to_numpy(float) / 100,
                      da["elegible"].to_numpy(bool), es_ref)
+    # Sortear los casos suma ruido y el ruido siempre sube el Theil: el IC
+    # percentil queda corrido hacia arriba (cubre ~80 %). El básico lo descuenta.
+    ic["theil_li"], ic["theil_ls"] = 2 * theil - ic["theil_ls"], 2 * theil - ic["theil_li"]
     paf = 100 * (mu - ref) / mu
     assert ic["theil_li"] <= theil <= ic["theil_ls"], f"Theil fuera de su IC ({periodo})"
     assert np.isnan(paf) or ic["paf_li"] <= paf <= ic["paf_ls"], \

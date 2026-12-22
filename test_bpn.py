@@ -7,10 +7,11 @@
 #  3. _armonizar: definición de BPN y BPN a término sobre datos sintéticos
 #  4. _p_wild: el bootstrap wild distingue un efecto real de ninguno
 #  5. referencia fija del objetivo 2: códigos de DPTOS_REF y su prevalencia
-#  6. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
-#  7. conteos: sin años explícitos usa 2005-2024 (no 2025)
-#  8. rii_sii: ajuste de M4, con régimen (2008-2024)
-#  9. _imputar_altitud: media del dpto tomada de la referencia 2005-2024
+#  6. IC del Theil: cobertura cercana al 95 %
+#  7. prevalencia_desplazada (S5): desplazamiento de la distribución del peso
+#  8. conteos: sin años explícitos usa 2005-2024 (no 2025)
+#  9. rii_sii: ajuste de M4, con régimen (2008-2024)
+#  10. _imputar_altitud: media del dpto tomada de la referencia 2005-2024
 
 import warnings
 from pathlib import Path
@@ -135,6 +136,23 @@ def test_referencia_fija():
     assert np.allclose(m["ref"], 5.0) and m["es_ref"].tolist() == [True, False, False]
 
 
+def test_ic_theil():
+    """El IC 95 % del Theil contiene el valor verdadero cerca del 95 % de las
+    veces (el percentil, corrido hacia arriba, no llega al 85 %)."""
+    import obj2_desigualdades as o2
+    rng = np.random.default_rng(1)
+    n, p = rng.integers(2_000, 60_000, 33).astype(float), rng.uniform(0.08, 0.10, 33)
+    r = p / (n @ p / n.sum())
+    real = 1000 * (n / n.sum()) @ (r * np.log(r))
+    dentro = 0
+    for _ in range(200):
+        d = pd.DataFrame({"dpto_res": range(33), "departamento": "x", "nacidos": n,
+                          "con_peso": n, "bpn_n": rng.binomial(n.astype(int), p)})
+        f = o2.resumen_desig(o2._con_elegible(d, 0), "x", "Año")
+        dentro += f["theil_li"] <= real <= f["theil_ls"]
+    assert dentro >= 180, f"cobertura del IC del Theil: {dentro / 2} %"
+
+
 def test_atribucion_gestacion():
     """Las tres convenciones reparten el mismo efecto de composición."""
     import obj1_evolucion as o1
@@ -212,6 +230,8 @@ if __name__ == "__main__":
     print("ok: _armonizar (BPN, término, semana 37, régimen, altitud, llaves)")
     test_referencia_fija()
     print("ok: referencia fija y móvil del objetivo 2")
+    test_ic_theil()
+    print("ok: cobertura del IC del Theil")
     test_p_wild()
     print("ok: _p_wild (bootstrap wild por departamento)")
     test_atribucion_gestacion()
