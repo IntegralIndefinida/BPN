@@ -408,7 +408,7 @@ def _pct_dpto(p: pd.DataFrame, dptos: pd.Index, a0: int, a1: int) -> pd.Series:
 
 
 def sensibilidad_altitud(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFrame:
-    """Theil y PAF ajustados de cada quinquenio según cómo entra la altitud
+    """Theil, PAF y RP de Bogotá ajustados por quinquenio según cómo entra la altitud
     (grupos de 500 m, la principal; grupos de 250 m; continua) y la altitud de
     Medellín: 1.479 m (Alcaldía, la principal) o 1.550 m (Anuario Estadístico
     de Antioquia 2012; en grupos de 500 m equivale a los 1.500 de GeoNames).
@@ -428,9 +428,10 @@ def sensibilidad_altitud(celdas: pd.DataFrame, panel: pd.DataFrame) -> pd.DataFr
                                   ("Continua", "alt_km", m / 1000)]:
             p = panel_ajustado(celdas.assign(**{col: valores}), panel, col)
             bajos = _pct_dpto(p, siempre, cb.ANIO_INI, cb.ANIO_FIN).nsmallest(len(DPTOS_REF))
+            bog = rt_dt_quinquenio(p, True).query("dpto_res == 11").set_index("quinq")["rt"]
             filas += [{"altitud": etq, "medellin_m": metros, "periodo": s["periodo"],
                        "theil": s["theil"], "theil_pct_crudo": 100 * s["theil"] / c0,
-                       "ref": s["ref"], "paf": s["paf"],
+                       "ref": s["ref"], "paf": s["paf"], "rp_bogota": bog[s["periodo"]],
                        "grupo_es_mas_bajo": int(set(bajos.index) == set(DPTOS_REF)),
                        "mas_bajos": ", ".join(cb.DPTO_NOM[c] for c in bajos.index)}
                       for s, c0 in zip(periodos(p), crudo)]
