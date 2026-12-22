@@ -7,7 +7,7 @@ Estadísticas Vitales del DANE. Los scripts producen las salidas del análisis
 ## Requisitos
 
 - Python 3.14 (probado con 3.14.10) y las versiones exactas de
-  `requirements.txt`, incluida `dane-data` v0.5.0. Desde la raíz del
+  `requirements.txt`, incluida `dane-data` v0.6.1. Desde la raíz del
   repositorio:
 
   ```
@@ -69,7 +69,7 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 ## Datos y caché
 
 - La lectura de microdatos usa `dd.eevv.load(anio, tipo="nacimientos",
-  columns=["PESO_NAC"])` (el default `core` no trae el peso).
+  columnas=["PESO_NAC"])` (el default `core` no trae el peso).
 - Todo se trabaja sobre **celdas** por (anio, dpto_res, cod_mpio, educ4,
   regimen, edad6, paridad3, etnia3, area2) con altitud del municipio: los
   conteos (nacidos, con peso, BPN, BPN a término, semana 37, régimen,

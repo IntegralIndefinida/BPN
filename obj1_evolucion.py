@@ -163,7 +163,7 @@ def fuente_certificado() -> pd.DataFrame:
     partes = []
     for anio in range(ANIO_FUENTE, cb.ANIO_FIN + 1):
         d = cb.dd.eevv.load(anio, tipo="nacimientos",
-                            columns=["PESO_NAC", "TIPOFORMULARIO"])
+                            columnas=["PESO_NAC", "TIPOFORMULARIO"])
         if "TIPOFORMULARIO" not in d:          # el año no trae la variable
             continue
         peso = cb._peso_grupo(pd.to_numeric(d["PESO_NAC"], errors="coerce"))
@@ -732,7 +732,7 @@ def _registros_pais(anio: int) -> pd.DataFrame:
     """Un registro por nacido del año, con el país de nacimiento de la madre
     y las variables de la comparación (mismas definiciones del pipeline)."""
     d = cb.dd.eevv.load(anio, tipo="nacimientos",
-                        columns=["PESO_NAC", "CODPAISNACMAD", "TIPOFORMULARIO"])
+                        columnas=["PESO_NAC", "CODPAISNACMAD", "TIPOFORMULARIO"])
     pais = pd.to_numeric(d["CODPAISNACMAD"], errors="coerce")
     peso = cb._peso_grupo(pd.to_numeric(d["PESO_NAC"], errors="coerce"))
     obj = lambda c: d[c].astype(object)

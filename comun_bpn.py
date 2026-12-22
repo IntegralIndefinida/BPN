@@ -169,7 +169,7 @@ def _armonizar(anio: int) -> pd.DataFrame:
     y su imputación se resuelve después, sobre la serie completa, usando la
     media ponderada por nacimientos.
     """
-    d = dd.eevv.load(anio, tipo="nacimientos", columns=["PESO_NAC"])
+    d = dd.eevv.load(anio, tipo="nacimientos", columnas=["PESO_NAC"])
 
     peso_grupo = _peso_grupo(pd.to_numeric(d["PESO_NAC"], errors="coerce"))
     bpn = peso_grupo.between(1, 4).astype("boolean").where(peso_grupo.notna())

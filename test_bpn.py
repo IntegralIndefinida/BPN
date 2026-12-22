@@ -17,6 +17,7 @@
 import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import create_autospec
 
 import numpy as np
 import pandas as pd
@@ -78,7 +79,8 @@ def test_armonizar():
         ruta = Path(tmp) / "alt.csv"
         ruta.write_text(alt)
         original_load, original_alt = cb.dd.eevv.load, cb.ALTITUD_CSV
-        cb.dd.eevv.load = lambda anio, **k: d
+        # create_autospec: falla si dane-data cambia el nombre de un parámetro
+        cb.dd.eevv.load = create_autospec(original_load, return_value=d)
         cb.ALTITUD_CSV = ruta
         try:
             celdas = cb._armonizar(2008)
