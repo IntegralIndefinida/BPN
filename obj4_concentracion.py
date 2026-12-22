@@ -133,6 +133,12 @@ def efecto_altitud_edad(celdas: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(filas)
 
 
+# Conteos que se suman por departamento y año, y por departamento y trienio
+SUMAS = ["nacidos", "con_peso", "bpn_n", "reg_conocido", "n_nocontrib", "n_sub",
+         "edu_conocido", "n_bajaedu", "n_term", "bpn_term_n", "n_s", "casos_s",
+         "esperado_s"]
+
+
 def panel_obj4(celdas: pd.DataFrame) -> pd.DataFrame:
     d = celdas[celdas["dpto_res"].gt(0)].rename(columns={"n": "nacidos"})
     d = estandarizar_indirecta(d)              # modelo con todos los años
@@ -141,15 +147,7 @@ def panel_obj4(celdas: pd.DataFrame) -> pd.DataFrame:
     d = d.assign(n_alt=d["nacidos"] * d["altitud_m"].fillna(0.0).to_numpy(),
                  n_alto=d["nacidos"].where(d["alt_cat"].astype(float) >= 5, 0.0))
 
-    panel = (d.groupby(["anio", "dpto_res"], as_index=False)
-             .agg(nacidos=("nacidos", "sum"), con_peso=("con_peso", "sum"),
-                  bpn_n=("bpn_n", "sum"), reg_conocido=("reg_conocido", "sum"),
-                  n_nocontrib=("n_nocontrib", "sum"), n_sub=("n_sub", "sum"),
-                  edu_conocido=("edu_conocido", "sum"), n_bajaedu=("n_bajaedu", "sum"),
-                  n_term=("n_term", "sum"), bpn_term_n=("bpn_term_n", "sum"),
-                  n_s=("n_s", "sum"), casos_s=("casos_s", "sum"),
-                  esperado_s=("esperado_s", "sum"), n_alt=("n_alt", "sum"),
-                  n_alto=("n_alto", "sum")))
+    panel = d.groupby(["anio", "dpto_res"], as_index=False)[[*SUMAS, "n_alt", "n_alto"]].sum()
     panel = calc_ind(panel, "anio")
 
     # Altitud media del departamento (pond. por nacimientos) y altiplano:
@@ -307,15 +305,8 @@ def trienio_agregar(panel: pd.DataFrame, fin=(2022, 2024)) -> pd.DataFrame:
     d = panel[panel["anio"].between(2008, 2010) | panel["anio"].between(*fin)]
     d = d.assign(periodo=np.where(d["anio"] <= 2010, 1, 2))
     d = (d.groupby(["periodo", "dpto_res"], as_index=False)
-         .agg(nacidos=("nacidos", "sum"), con_peso=("con_peso", "sum"),
-              bpn_n=("bpn_n", "sum"), reg_conocido=("reg_conocido", "sum"),
-              n_nocontrib=("n_nocontrib", "sum"), n_sub=("n_sub", "sum"),
-              edu_conocido=("edu_conocido", "sum"), n_bajaedu=("n_bajaedu", "sum"),
-              n_term=("n_term", "sum"), bpn_term_n=("bpn_term_n", "sum"),
-              n_s=("n_s", "sum"), casos_s=("casos_s", "sum"),
-              esperado_s=("esperado_s", "sum"),
-              alt_dpto=("alt_dpto", "first"), pct_alto2000=("pct_alto2000", "first"),
-              altiplano=("altiplano", "first")))
+         .agg({**dict.fromkeys(SUMAS, "sum"),
+               **dict.fromkeys(["alt_dpto", "pct_alto2000", "altiplano"], "first")}))
     d = calc_ind(d, "periodo")
     d.insert(1, "departamento", d["dpto_res"].map(cb.DPTO_NOM))
     return d.sort_values(["periodo", "dpto_res"]).reset_index(drop=True)
