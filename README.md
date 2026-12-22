@@ -113,10 +113,11 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
   `C_trienios`, y por eso los índices de esa variante no coinciden entre las
   dos hojas.
 - Referencia fija del objetivo 2 (`DPTOS_REF`): Caquetá, Putumayo, Casanare,
-  Meta y Huila, los cinco departamentos elegibles en los cuatro quinquenios
-  con menor prevalencia ajustada 2005-2024. Se eligió una sola vez con toda
-  la serie; con solo 2005-2014 habrían salido cuatro de los cinco (Caldas en
-  lugar de Meta). El PAF es lo "mejor alcanzable" entre departamentos, no una
+  Meta y Huila, elegibles en los cuatro quinquenios. Se eligió una sola vez
+  con toda la serie, por tener la menor prevalencia ajustada 2005-2024. Al
+  corregir la altitud de Medellín, Tolima quedó cuarto (7,25 %) y Meta sexto
+  (7,33 %); el grupo se mantuvo. Con solo 2005-2014 habrían salido tres de los
+  cinco (Caldas y Tolima en lugar de Caquetá y Meta). El PAF es lo "mejor alcanzable" entre departamentos, no una
   meta causal.
 - El régimen de afiliación solo es comparable desde 2008 (objetivos 3 y 4).
 - "A término" significa siempre 38 semanas y más en partos únicos, con

@@ -28,10 +28,11 @@ MIN_QUINQ = 10_000     # nacidos con peso conocido en el quinquenio
 MIN_ANUAL = 2_000      # nacidos con peso conocido en el año
 MAX_FALT = 5           # % máximo de nacimientos sin información de peso
 QUINQ_ETQ = {1: "2005-2009", 2: "2010-2014", 3: "2015-2019", 4: "2020-2024"}
-# Referencia fija: los cinco departamentos, elegibles en los cuatro
-# quinquenios, con menor prevalencia ajustada por altitud y edad en 2005-2024
-# (Caquetá, Putumayo, Casanare, Meta y Huila). Se eligieron una sola vez con
-# toda la serie; el grupo no cambia aunque un miembro deje de ser elegible en
+# Referencia fija: Caquetá, Putumayo, Casanare, Meta y Huila, elegibles en los
+# cuatro quinquenios. Se eligieron una sola vez con toda la serie, por tener la
+# menor prevalencia ajustada por altitud y edad en 2005-2024. Al corregir la
+# altitud de Medellín, Tolima quedó cuarto y Meta sexto; el grupo se mantuvo. El
+# grupo no cambia aunque un miembro deje de ser elegible en
 # algún año (la hoja Referencia_fija dice cuándo y valida la elección).
 DPTOS_REF = (18, 86, 85, 50, 41)
 NOMBRE_REF = "Grupo fijo (5 departamentos)"
