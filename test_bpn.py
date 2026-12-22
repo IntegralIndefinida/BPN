@@ -13,6 +13,7 @@
 #  9. conteos: sin años explícitos usa 2005-2024 (no 2025)
 #  10. rii_sii: ajuste de M4, con régimen (2008-2024)
 #  11. _imputar_altitud: media del dpto ponderada por nacimientos
+#  12. mapear: una etiqueta desconocida de dane-data detiene el cálculo
 
 import warnings
 from pathlib import Path
@@ -106,6 +107,18 @@ def test_armonizar():
     assert celdas["n_nocontrib"].sum() == 2          # subsidiado + no asegurado
     assert celdas["n_sub"].sum() == 1
     assert celdas["altitud_m"].eq(1500).all()
+
+
+def test_etiqueta_desconocida():
+    """Lo que se deja sin dato a propósito da NaN; una etiqueta nueva, error."""
+    r = cb.mapear(pd.Series(["Primaria", "Sin información", None]), cb._MAP_EDUC4)
+    assert r.iloc[0] == 2 and r.iloc[1:].isna().all()
+    try:
+        cb.mapear(pd.Series(["Primaria", "Educación superior"]), cb._MAP_EDUC4)
+    except ValueError as e:
+        assert "Educación superior" in str(e)
+    else:
+        raise AssertionError("una etiqueta desconocida pasó a sin dato sin aviso")
 
 
 def test_p_wild():

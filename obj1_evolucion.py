@@ -298,7 +298,7 @@ def por_sexo() -> pd.DataFrame:
 
 def distribucion_peso() -> pd.DataFrame:
     d = cb.conteos(["peso_grupo"])
-    d["g"] = d["peso_grupo"].map(_MAP_PESO)
+    d["g"] = cb.mapear(d["peso_grupo"], _MAP_PESO)
     d = d[d["g"].notna()]                     # sin peso no conocido (se excluyen)
     total = d.groupby("anio")["n"].sum()
     d = (d.assign(n=d["n"] * 100 / d["anio"].map(total))
@@ -309,13 +309,10 @@ def distribucion_peso() -> pd.DataFrame:
 
 
 # C8. Semanas de gestación: qué explica la tendencia del BPN
-# Etiquetas de gestacion_grupo de dane-data -> grupos de análisis; el resto
-# (ignorado, sin información) va a "Sin dato". T_GES publica 28-37 semanas
-# juntas; el bloque C9 las separa en los años con T_GES_AGRU_CIE.
+# Grupos de cb._MAP_GEST; el resto (ignorado, sin información) va a "Sin dato".
+# T_GES publica 28-37 semanas juntas; el bloque C9 las separa en los años con
+# T_GES_AGRU_CIE.
 
-_MAP_GEST = {"Menos de 22": "Menos de 28 sem.", "De 22 a 27": "Menos de 28 sem.",
-             "De 28 a 37": "28 a 37 sem.", "De 38 a 41": "38 sem. y más",
-             "De 42 y más": "38 sem. y más"}
 _ORDEN_GEST = ["Menos de 28 sem.", "28 a 37 sem.", "38 sem. y más", "Sin dato"]
 
 
@@ -339,7 +336,7 @@ def por_gestacion() -> pd.DataFrame:
     d = cb.conteos(["gestacion_grupo", "bajo_peso"], dropna=False)
     d = d[d["bajo_peso"].notna()]
     d = d.assign(
-        gestacion=pd.Categorical(d["gestacion_grupo"].astype(object).map(_MAP_GEST)
+        gestacion=pd.Categorical(cb.mapear(d["gestacion_grupo"], cb._MAP_GEST)
                                  .fillna("Sin dato"), _ORDEN_GEST),
         bpn_n=d["n"].where(d["bajo_peso"].astype(bool), 0))
     return _partes(d, "gestacion")
@@ -413,21 +410,21 @@ def tabla_parto() -> pd.DataFrame:
                     "parto_multiple", "hijos_nacidos_vivos", "nivel_educativo_madre",
                     "regimen_salud", "dpto_residencia"], dropna=False)
     obj = lambda c: d[c].astype(object)
-    gest3 = obj("gestacion_grupo").map(_MAP_GEST)
+    gest3 = cb.mapear(d["gestacion_grupo"], cb._MAP_GEST)
     fina = gest3.mask(gest3.eq("28 a 37 sem.") & obj("prematuro").eq(True), "28 a 36 sem.")
     fina = fina.mask(gest3.eq("28 a 37 sem.") & obj("prematuro").eq(False), "37 sem.")
     dpto = d["dpto_residencia"].astype("float")
     d = pd.DataFrame({
         "anio": d["anio"], "gest3": gest3,
         "gest": pd.Categorical(fina, _ORDEN_FINA),
-        "peso": obj("peso_grupo").map(_MAP_PESO),
+        "peso": cb.mapear(d["peso_grupo"], _MAP_PESO),
         "parto": obj("cesarea").map({True: "Cesárea", False: "Vaginal"}),
         "pluralidad": obj("parto_multiple").map({True: "Múltiple", False: "Único"}),
         "paridad": pd.cut(d["hijos_nacidos_vivos"].astype("float"), [0, 1, 2, np.inf],
                           labels=["1", "2", "3 o más"]).astype(object),
-        "educacion": obj("nivel_educativo_madre").map(cb._MAP_EDUC4).map(cb.EDUC4_ETQ),
+        "educacion": cb.mapear(d["nivel_educativo_madre"], cb._MAP_EDUC4).map(cb.EDUC4_ETQ),
         # el régimen solo es comparable desde 2008
-        "regimen": obj("regimen_salud").map(cb._MAP_REGIMEN).map(cb.REGIMEN_ETQ)
+        "regimen": cb.mapear(d["regimen_salud"], cb._MAP_REGIMEN).map(cb.REGIMEN_ETQ)
                    .where(d["anio"] >= 2008),
         "departamento": dpto.where(dpto.isin(cb.DPTOS_VALIDOS)).map(cb.DPTO_NOM),
         "n": d["n"]})
@@ -607,11 +604,11 @@ def fetales_gestacion(tp: pd.DataFrame) -> pd.DataFrame:
     separan 28-37 de 38 y más."""
     f = cb.dd.eevv.serie_conteos(list(range(cb.ANIO_INI, cb.ANIO_FIN + 1)),
                                  tipo="fetales", por=["gestacion_grupo"], dropna=False)
-    g = f["gestacion_grupo"].astype(object)
-    grupo = np.select([g.eq("De 28 a 37"), g.isin(["De 38 a 41", "De 42 y más"]),
-                       g.eq("De 28 y más"), g.isin(["Menos de 22", "De 22 a 27"])],
-                      ["fetales_28_37", "fetales_38_mas", "fetales_28_mas_sin_separar",
-                       "fetales_menos_28"], "fetales_sin_dato")
+    grupo = cb.mapear(f["gestacion_grupo"], {
+        "Menos de 22": "fetales_menos_28", "De 22 a 27": "fetales_menos_28",
+        "De 28 a 37": "fetales_28_37", "De 38 a 41": "fetales_38_mas",
+        "De 42 y más": "fetales_38_mas", "De 28 y más": "fetales_28_mas_sin_separar",
+    }).fillna("fetales_sin_dato")
     d = (f.groupby(["anio", grupo])["n"].sum().unstack(fill_value=0)
          .rename_axis(columns=None))
     d["fetales_28_mas"] = d[["fetales_28_37", "fetales_38_mas",
@@ -737,20 +734,21 @@ def _registros_pais(anio: int) -> pd.DataFrame:
     peso = cb._peso_grupo(pd.to_numeric(d["PESO_NAC"], errors="coerce"))
     obj = lambda c: d[c].astype(object)
     dpto = d["dpto_residencia"].astype("float")
+    educ4 = cb.mapear(d["nivel_educativo_madre"], cb._MAP_EDUC4)
     return pd.DataFrame({
         "anio": anio,
         "pais": np.select([pais.eq(170), pais.eq(862), pais.notna()], _PAISES[:3], _PAISES[3]),
         "rnec": d["TIPOFORMULARIO"].eq(3).to_numpy(float),
         "con_peso": peso.notna().to_numpy(float),
         "bpn": peso.between(1, 4).fillna(False).to_numpy(float),
-        "g2837": obj("gestacion_grupo").eq("De 28 a 37").to_numpy(float),
+        "g2837": cb.mapear(d["gestacion_grupo"], cb._MAP_GEST).eq("28 a 37 sem.").to_numpy(float),
         "pretermino": obj("prematuro").eq(True).to_numpy(float),
         "cesarea": obj("cesarea").eq(True).to_numpy(float),
-        "no_asegurada": obj("regimen_salud").eq("No asegurado").to_numpy(float),
-        "baja_educ": obj("nivel_educativo_madre").map(cb._MAP_EDUC4).isin([1, 2]).to_numpy(float),
+        "no_asegurada": cb.mapear(d["regimen_salud"], cb._MAP_REGIMEN).eq(3).to_numpy(float),
+        "baja_educ": educ4.isin([1, 2]).to_numpy(float),
         "dpto_res": dpto.where(dpto.isin(cb.DPTOS_VALIDOS)).to_numpy(),
-        "edad6": obj("edad_madre").map(cb._MAP_EDAD6).to_numpy(float),
-        "educ4": obj("nivel_educativo_madre").map(cb._MAP_EDUC4).to_numpy(float)})
+        "edad6": cb.mapear(d["edad_madre"], cb._MAP_EDAD6).to_numpy(float),
+        "educ4": educ4.to_numpy(float)})
 
 
 def migracion_pais(reg: pd.DataFrame) -> pd.DataFrame:

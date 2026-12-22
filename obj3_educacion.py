@@ -99,9 +99,10 @@ def estandarizada_anio(celdas: pd.DataFrame, pesos: pd.Series, var: str,
 # B. Razones de prevalencia: GLM Poisson, exposición n, cluster dpto_res
 
 def _dummies(df: pd.DataFrame, col: str, ref: int) -> pd.DataFrame:
-    """Indicadoras de `col` (strings) sin la categoría de referencia."""
+    """Indicadoras de `col` (strings) sin la categoría de referencia `ref`, que
+    tiene que estar en los datos."""
     d = pd.get_dummies(df[col].astype(int).astype(str), prefix=col, dtype=float)
-    return d.drop(columns=f"{col}_{ref}", errors="ignore")
+    return d.drop(columns=f"{col}_{ref}")
 
 
 def _ajustar(df: pd.DataFrame, y: str, X: pd.DataFrame, expo: str):

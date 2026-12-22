@@ -410,7 +410,7 @@ def altitud_sensibilidad(celdas: pd.DataFrame) -> pd.DataFrame:
     alt = pd.read_csv(cb.ALTITUD_CSV, usecols=["cod_mpio", "altitud_m"])
     pg = pg.merge(alt, on="cod_mpio", how="inner")
     pg["alt_cat"] = np.minimum(1 + np.floor(pg["altitud_m"] / 500), 6)
-    pg["g"] = pg["peso_grupo"].astype(object).map(o1._MAP_PESO)    # sin dato -> NaN
+    pg["g"] = cb.mapear(pg["peso_grupo"], o1._MAP_PESO)    # sin dato -> NaN
     dist = (pg.dropna(subset="g").groupby(["alt_cat", "g"])["n"].sum()
             .unstack("g").sort_index(axis=1))
     dist = dist.div(dist.sum(axis=1), axis=0) * 100

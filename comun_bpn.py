@@ -154,6 +154,24 @@ _MAP_ETNIA3 = {
 # Área: centro poblado y rural disperso se juntan ("Resto" es su suma en los
 # años viejos).
 _MAP_AREA2 = {"Cabecera": 1, "Centro poblado": 2, "Rural disperso": 2, "Resto": 2}
+# Semanas de gestación (T_GES publica 28-37 juntas)
+_MAP_GEST = {"Menos de 22": "Menos de 28 sem.", "De 22 a 27": "Menos de 28 sem.",
+             "De 28 a 37": "28 a 37 sem.", "De 38 a 41": "38 sem. y más",
+             "De 42 y más": "38 sem. y más"}
+# Etiquetas de dane-data que se dejan sin dato a propósito
+_SIN_DATO = {"Sin información", "Ignorado", "Rom", "Otro", "Particular", "Vinculado"}
+
+
+def mapear(col: pd.Series, mapa: dict) -> pd.Series:
+    """Etiquetas de dane-data -> categorías de `mapa`. Una etiqueta desconocida
+    detiene el cálculo: si no, pasaría a sin dato y cambiaría los resultados sin
+    aviso."""
+    s = col.astype(object)
+    nuevas = set(s.dropna().unique()) - set(mapa) - _SIN_DATO
+    if nuevas:
+        raise ValueError(f"{col.name}: etiquetas desconocidas de dane-data: {sorted(nuevas)}")
+    return s.map(mapa)
+
 
 _LLAVES = ["anio", "dpto_res", "cod_mpio", "educ4", "regimen", "edad6",
            "paridad3", "etnia3", "area2", "altitud_m"]
@@ -176,8 +194,8 @@ def _armonizar(anio: int) -> pd.DataFrame:
 
     # BPN a término (>=38 sem.) en parto único: T_GES 4-5 y MUL_PARTO 1;
     # ignorado (6) y sin información (9) quedan NA.
-    termino = d["gestacion_grupo"].astype(object).isin(
-        ["De 38 a 41", "De 42 y más"]).astype("boolean")
+    gest = mapear(d["gestacion_grupo"], _MAP_GEST)
+    termino = gest.eq("38 sem. y más").astype("boolean")
     unico = d["parto_multiple"].astype("boolean").map(
         {True: False, False: True}).astype("boolean")
     bpn_term = bpn.where(
@@ -189,17 +207,16 @@ def _armonizar(anio: int) -> pd.DataFrame:
     prem = d["prematuro"].astype("boolean")
     bpn_gest_u = bpn.where((unico.fillna(False) & prem.notna()).to_numpy())
     bpn_sem37 = bpn_gest_u.where(
-        (d["gestacion_grupo"].astype(object).eq("De 28 a 37")
-         & prem.eq(False).fillna(False)).to_numpy())
+        (gest.eq("28 a 37 sem.") & prem.eq(False).fillna(False)).to_numpy())
 
-    edad6 = d["edad_madre"].astype(object).map(_MAP_EDAD6).astype("Int8")
-    educ4 = d["nivel_educativo_madre"].astype(object).map(_MAP_EDUC4).astype("Int8")
+    edad6 = mapear(d["edad_madre"], _MAP_EDAD6).astype("Int8")
+    educ4 = mapear(d["nivel_educativo_madre"], _MAP_EDUC4).astype("Int8")
     paridad3 = pd.cut(d["hijos_nacidos_vivos"].astype("float"), [0, 1, 2, np.inf],
                       labels=[1, 2, 3]).astype("Int8")
-    etnia3 = d["etnia"].astype(object).map(_MAP_ETNIA3).astype("Int8")
-    area2 = d["area_residencia"].astype(object).map(_MAP_AREA2).astype("Int8")
+    etnia3 = mapear(d["etnia"], _MAP_ETNIA3).astype("Int8")
+    area2 = mapear(d["area_residencia"], _MAP_AREA2).astype("Int8")
     if anio >= 2008:      # SEG_SOCIAL solo es comparable desde 2008
-        regimen = d["regimen_salud"].astype(object).map(_MAP_REGIMEN).astype("Int8")
+        regimen = mapear(d["regimen_salud"], _MAP_REGIMEN).astype("Int8")
     else:
         regimen = pd.Series(pd.NA, index=d.index, dtype="Int8")
 
