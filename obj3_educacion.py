@@ -106,14 +106,20 @@ def _dummies(df: pd.DataFrame, col: str, ref: int) -> pd.DataFrame:
 
 def _ajustar(df: pd.DataFrame, y: str, X: pd.DataFrame, expo: str):
     """GLM Poisson con exposición log; errores agrupados por departamento.
-    Devuelve (coeficientes, errores estándar, N celdas, #dptos)."""
+    Antes de ajustar suma las celdas que coinciden en departamento y en todas
+    las columnas de X: los coeficientes no cambian y hay que ajustar mucho menos.
+    Devuelve (coeficientes, errores estándar, N celdas de `df`, #dptos)."""
     gc.collect()      # statsmodels deja ciclos: sin esto se acumula cada ajuste
-    X = sm.add_constant(X.reindex(df.index).astype(float), has_constant="add")
-    res = sm.GLM(df[y].astype(float), X, family=sm.families.Poisson(),
-                 offset=np.log(df[expo].astype(float))).fit(
-        cov_type="cluster", cov_kwds={"groups": df["dpto_res"].to_numpy(),
-                                      "use_correction": True, "df_correction": True})
-    return dict(res.params), dict(res.bse), res.nobs, df["dpto_res"].nunique()
+    cols = list(X.columns)
+    k = (pd.concat([df[["dpto_res", y, expo]], X.loc[df.index]], axis=1)
+         .groupby(["dpto_res", *cols], sort=False, as_index=False)[[y, expo]].sum())
+    res = sm.GLM(k[y].astype(float), sm.add_constant(k[cols], has_constant="add"),
+                 family=sm.families.Poisson(), offset=np.log(k[expo].astype(float))).fit(
+        cov_type="cluster", cov_kwds={"groups": k["dpto_res"].to_numpy()})
+    # La corrección de muestra finita, (N-1)/(N-p), con las celdas sin sumar
+    N, m, p = len(df), len(k), len(res.params)
+    se = res.bse * np.sqrt((N - 1) / (N - p) * (m - p) / (m - 1))
+    return dict(res.params), dict(se), N, k["dpto_res"].nunique()
 
 
 def _controles_m4(d: pd.DataFrame) -> list[pd.DataFrame]:
