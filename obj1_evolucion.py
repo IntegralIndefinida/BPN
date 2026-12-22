@@ -164,8 +164,6 @@ def fuente_certificado() -> pd.DataFrame:
     for anio in range(ANIO_FUENTE, cb.ANIO_FIN + 1):
         d = cb.dd.eevv.load(anio, tipo="nacimientos",
                             columnas=["PESO_NAC", "TIPOFORMULARIO"])
-        if "TIPOFORMULARIO" not in d:          # el año no trae la variable
-            continue
         peso = cb._peso_grupo(pd.to_numeric(d["PESO_NAC"], errors="coerce"))
         g = pd.DataFrame({
             "anio": anio, "fuente": d["TIPOFORMULARIO"].astype("float"),
@@ -176,9 +174,7 @@ def fuente_certificado() -> pd.DataFrame:
                               .fillna(False).to_numpy(float)})
         partes.append(g.groupby(["anio", "fuente", "dpto_ocu"], as_index=False,
                                 dropna=False).sum())
-    columnas = ["anio", "fuente", "dpto_ocu", "n", "con_peso", "bpn_n", "con_residencia"]
-    return pd.concat([pd.DataFrame(columns=columnas, dtype=float), *partes],
-                     ignore_index=True)
+    return pd.concat(partes, ignore_index=True)
 
 
 def flujo_registros(celdas: pd.DataFrame, fuente: pd.DataFrame) -> pd.DataFrame:
