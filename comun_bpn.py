@@ -371,6 +371,9 @@ def estandarizar_edad(d: pd.DataFrame, por: list[str], pesos: pd.Series,
     estandarizada, en proporción) y v (su varianza binomial)."""
     ae = (d.groupby([*por, "edad6"], observed=True, as_index=False)
           .agg(n=(n, "sum"), casos=(casos, "sum")))
+    # sin un grupo de edad, los pesos no suman 1 y la prevalencia sale baja
+    assert ae.groupby(por, observed=True)["edad6"].nunique().eq(len(pesos)).all(), \
+        f"grupo de edad vacío ({por})"
     w = ae["edad6"].map(pesos)
     p = ae["casos"] / ae["n"]
     return (ae.assign(comp=w * p, v=w ** 2 * p * (1 - p) / ae["n"])

@@ -171,6 +171,12 @@ def test_estandarizar_edad():
     e = cb.estandarizar_edad(d, ["anio"], pd.Series({1: 0.5, 2: 0.5})).iloc[0]
     assert e["n"] == 400 and e["casos"] == 25 and np.isclose(e["comp"], 0.075)
     assert np.isclose(e["v"], 0.25 * 0.1 * 0.9 / 100 + 0.25 * 0.05 * 0.95 / 300)
+    try:
+        cb.estandarizar_edad(d.iloc[:1], ["anio"], pd.Series({1: 0.5, 2: 0.5}))
+    except AssertionError as error:
+        assert "vacío" in str(error)
+    else:
+        raise RuntimeError("estandarizó sin uno de los grupos de edad")
 
 
 def test_apc_poisson():
