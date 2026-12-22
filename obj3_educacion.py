@@ -63,6 +63,7 @@ def celdas_obj3(celdas: pd.DataFrame, extra: tuple = ()) -> pd.DataFrame:
     con_cie = c.groupby("anio")["n_gest"].transform("sum") > 0
     return c.assign(n_term37=(c["n_sem37"] + c["n_term"]).where(con_cie, 0.0),
                     casos_term37=(c["casos_sem37"] + c["casos_term"]).where(con_cie, 0.0),
+                    n_pret=(c["n_gest"] - c["n_sem37"] - c["n_term"]).where(con_cie, 0.0),
                     n_term_cie=c["n_term"].where(con_cie, 0.0),
                     casos_term_cie=c["casos_term"].where(con_cie, 0.0))
 
@@ -381,9 +382,9 @@ def _p_wild(d: pd.DataFrame, y: str, n: str, X: pd.DataFrame, nulos: list[str],
     return (1 + (estadistico(signos @ puntaje) >= obs).sum()) / (reps + 1)
 
 
-# Los dos resultados del RII y cuatro controles con la semana 37 (solo años
-# con T_GES_AGRU_CIE): si la ampliación a término se debiera a quién sale del
-# denominador de 38 semanas y más, no aparecería al contar desde la semana 37.
+# Los dos resultados del RII y cinco controles que separan la semana 37 (solo
+# años con T_GES_AGRU_CIE): si la ampliación a término se debiera a quién sale
+# del denominador de 38 semanas y más, no aparecería al contar desde la 37.
 RESULTADOS_TEND = {
     "BPN": ("casos", "n", "Peso < 2.500 g entre los nacidos con peso; 2008-2024"),
     TERMINO: ("casos_term", "n_term",
@@ -391,6 +392,8 @@ RESULTADOS_TEND = {
     "BPN a término, años con T_GES_AGRU_CIE": (
         "casos_term_cie", "n_term_cie",
         "Igual que el anterior, solo en los años en que se distingue la semana 37"),
+    "Nacer antes de la semana 37 (únicos)": (
+        "n_pret", "n_gest", "Menos de 37 semanas entre los partos únicos con T_GES_AGRU_CIE"),
     "Nacer en la semana 37 (únicos)": (
         "n_sem37", "n_gest", "Semana 37 entre los partos únicos con T_GES_AGRU_CIE"),
     "BPN dentro de la semana 37 (únicos)": (
