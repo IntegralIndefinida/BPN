@@ -14,6 +14,9 @@
 #  10. rii_sii: ajuste de M4, con régimen (2008-2024)
 #  11. _imputar_altitud: media del dpto ponderada por nacimientos
 #  12. mapear: una etiqueta desconocida de dane-data detiene el cálculo
+#  13. _ajustar: mismos coeficientes y errores que statsmodels sin sumar celdas
+#  14. bootstrap_ic: cada réplica es ic_conc de los departamentos sorteados
+#  15. wilson, estandarizar_edad y apc_poisson contra cuentas hechas aparte
 
 import warnings
 from pathlib import Path
@@ -119,6 +122,73 @@ def test_etiqueta_desconocida():
         assert "Educación superior" in str(e)
     else:
         raise AssertionError("una etiqueta desconocida pasó a sin dato sin aviso")
+
+
+def test_ajustar():
+    """Sumar las celdas iguales antes de ajustar no cambia los coeficientes ni
+    los errores agrupados por departamento."""
+    import statsmodels.api as sm
+    from obj3_educacion import _ajustar, _dummies
+    rng = np.random.default_rng(0)
+    m = 2000
+    d = pd.DataFrame({"dpto_res": rng.integers(1, 34, m), "educ4": rng.integers(1, 5, m),
+                      "n": rng.integers(5, 300, m).astype(float)})
+    d["y"] = rng.poisson(d["n"] * np.exp(-2.4 + 0.1 * d["educ4"].eq(1)))
+    X = _dummies(d, "educ4", 4)
+    b, se, N, G = _ajustar(d, "y", X, "n")
+    r = sm.GLM(d["y"], sm.add_constant(X), family=sm.families.Poisson(),
+               offset=np.log(d["n"])).fit(
+        cov_type="cluster", cov_kwds={"groups": d["dpto_res"].to_numpy()})
+    assert (N, G) == (m, 33)
+    assert np.allclose(pd.Series(b)[r.params.index], r.params)
+    assert np.allclose(pd.Series(se)[r.bse.index], r.bse)
+
+
+def test_bootstrap_ic():
+    from obj4_concentracion import bootstrap_ic
+    rng = np.random.default_rng(5)
+    n, reps = 12, 50
+    h, w, rango = rng.uniform(5, 12, n), rng.uniform(1, 100, n), rng.uniform(0, 100, n)
+    bs = bootstrap_ic(h, w, rango, seed=1, reps=reps)
+    o = np.argsort(rango)
+    rep = pd.DataFrame([ic_conc(*(pd.Series(v[o][i]) for v in (h, w, rango)))
+                        for i in np.random.default_rng(1).integers(0, n, size=(reps, n))])
+    assert np.allclose(bs["C_b"], rep["C"])
+    assert np.allclose([bs["li"], bs["ls"]], np.percentile(rep["C"], [2.5, 97.5]))
+    for i in "CWE":
+        assert np.isclose(bs[f"se_{i}"], rep[i].std()), i
+
+
+def test_wilson():
+    li, ls = cb.wilson(10, 100)                  # 10 de 100: 5,52 a 17,44 %
+    assert np.allclose([li, ls], [5.5229, 17.4366], atol=1e-3)
+
+
+def test_estandarizar_edad():
+    """10 % de 100 y 5 % de 300, con mitad y mitad de población estándar."""
+    d = pd.DataFrame({"anio": 2008, "edad6": [1, 2], "n": [100.0, 300.0],
+                      "casos": [10.0, 15.0]})
+    e = cb.estandarizar_edad(d, ["anio"], pd.Series({1: 0.5, 2: 0.5})).iloc[0]
+    assert e["n"] == 400 and e["casos"] == 25 and np.isclose(e["comp"], 0.075)
+    assert np.isclose(e["v"], 0.25 * 0.1 * 0.9 / 100 + 0.25 * 0.05 * 0.95 / 300)
+
+
+def test_apc_poisson():
+    """Un alza exacta del 2 % anual da APC = 2; con ruido, el error es el
+    robusto de la fórmula, con la corrección n/(n-1)."""
+    import statsmodels.api as sm
+    d = pd.DataFrame({"anio": np.arange(2005, 2015), "con_peso": 1e5})
+    exacto = d.assign(bpn_n=8000 * 1.02 ** (d["anio"] - 2005))
+    assert np.isclose(cb.apc_poisson(exacto)["apc"], 2)
+    d["bpn_n"] = np.random.default_rng(2).poisson(exacto["bpn_n"])
+    X = sm.add_constant((d["anio"] - 2010).to_numpy(float))
+    mu = sm.GLM(d["bpn_n"], X, family=sm.families.Poisson(),
+                offset=np.log(d["con_peso"])).fit().mu
+    A = np.linalg.inv(X.T @ (X * mu[:, None]))
+    V = A @ (X.T @ (X * ((d["bpn_n"].to_numpy() - mu) ** 2)[:, None])) @ A * 10 / 9
+    r = cb.apc_poisson(d)
+    ancho = np.log((1 + r["ls"] / 100) / (1 + r["li"] / 100))
+    assert np.isclose(ancho, 2 * 1.96 * np.sqrt(V[1, 1]))
 
 
 def test_p_wild():
