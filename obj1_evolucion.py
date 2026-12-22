@@ -60,9 +60,11 @@ def nacional_estandarizada(celdas: pd.DataFrame) -> pd.DataFrame:
 
 # Subconjuntos nacionales de registros: separan el quiebre de registro de la
 # tendencia (desde 2022 el faltante de peso está en los recuperados de la
-# Registraduría, que no traen departamento de residencia: dpto_res = 0)
-# La Guajira, Cesar, Norte de Santander y Arauca. Quitarlos no es una
-# sensibilidad sino otro estimando (el resto del país), y en La Guajira mezcla
+# Registraduría, que no traen departamento de residencia: dpto_res = 0).
+#
+# DPTOS_FRONTERA: cuatro departamentos de la frontera con Venezuela, La Guajira,
+# Cesar, Norte de Santander y Arauca. Quitarlos no es una sensibilidad sino
+# otro estimando (el resto del país), y en La Guajira mezcla
 # migración con composición étnica (wayuu).
 DPTOS_FRONTERA = [44, 20, 54, 81]
 SUBCONJUNTOS = {
