@@ -28,14 +28,16 @@ MIN_QUINQ = 10_000     # nacidos con peso conocido en el quinquenio
 MIN_ANUAL = 2_000      # nacidos con peso conocido en el año
 MAX_FALT = 5           # % máximo de nacimientos sin información de peso
 QUINQ_ETQ = {1: "2005-2009", 2: "2010-2014", 3: "2015-2019", 4: "2020-2024"}
-# Referencia fija: Caquetá, Putumayo, Casanare, Meta y Huila, elegibles en los
-# cuatro quinquenios. Se eligieron una sola vez con toda la serie, por tener la
-# menor prevalencia ajustada por altitud y edad en 2005-2024. Al corregir la
-# altitud de Medellín, Tolima quedó cuarto y Meta sexto; el grupo se mantuvo. El
-# grupo no cambia aunque un miembro deje de ser elegible en
-# algún año (la hoja Referencia_fija dice cuándo y valida la elección).
-DPTOS_REF = (18, 86, 85, 50, 41)
-NOMBRE_REF = "Grupo fijo (5 departamentos)"
+# Referencia fija: los seis departamentos, elegibles en los cuatro quinquenios,
+# con menor prevalencia ajustada por altitud y edad en 2005-2024 (Caquetá,
+# Putumayo, Casanare, Tolima, Huila y Meta). Se eligen con toda la serie: con
+# solo los primeros años, el PAF bajaría por construcción (los elegidos por
+# estar bajos al inicio tienden a subir). Eran cinco, sin Tolima; se pasó a seis
+# al corregir la altitud de Medellín porque los puestos 4 a 6 casi empatan. El
+# grupo no cambia aunque un miembro deje de ser elegible en algún año (la hoja
+# Referencia_fija dice cuándo y valida la elección).
+DPTOS_REF = (18, 86, 85, 73, 41, 50)
+NOMBRE_REF = f"Grupo fijo ({len(DPTOS_REF)} departamentos)"
 AZUL, NARANJA = "#08519C", "#A63603"   # par verificado para daltonismo
 
 
@@ -107,7 +109,7 @@ def _ic_rt_dt(d: pd.DataFrame, fija: bool) -> pd.DataFrame:
     periodo (varianza binomial, método delta). Con la referencia móvil, se toma
     como dada: el intervalo no incluye la incertidumbre de haberla elegido por
     ser la mínima, y su propia fila no tiene error. Con la fija todas las
-    filas lo tienen (en los cinco del grupo se ignora que son parte de él)."""
+    filas lo tienen (en los del grupo se ignora que son parte de él)."""
     p, p0, n, n_ref = d["pct"] / 100, d["ref"] / 100, d["con_peso"], d["n_ref"]
     se_log = np.sqrt((1 - p) / (n * p) + (1 - p0) / (n_ref * p0))
     se_dif = 100 * np.sqrt(p * (1 - p) / n + p0 * (1 - p0) / n_ref)
@@ -264,7 +266,7 @@ def medidas_resumen(panel: pd.DataFrame, fija: bool = False) -> pd.DataFrame:
 
 def paf_referencias(panel: pd.DataFrame, panel_aj: pd.DataFrame) -> pd.DataFrame:
     """PAF de cada quinquenio con cada referencia posible: cada uno de los
-    cinco departamentos del grupo, el grupo, el mínimo elegible del periodo
+    departamentos del grupo, el grupo, el mínimo elegible del periodo
     (móvil) y el promedio nacional (PAF = 0 por definición)."""
     filas = []
     for version, p in [("Ajustada", panel_aj), ("Cruda", panel)]:
@@ -350,7 +352,7 @@ def grafico_g7(ancho: pd.DataFrame, ancho_aj: pd.DataFrame):
     fig.suptitle("Razón de prevalencias de BPN por departamento", fontsize=12)
     fig.text(0.01, 0.005,
              "Referencia fija: prevalencia agrupada de Caquetá, Putumayo, Casanare, "
-             "Meta y Huila en cada quinquenio.\n"
+             "Tolima, Huila y Meta en cada quinquenio.\n"
              "Departamentos ordenados por la razón ajustada de 2020-2024. "
              "Fuente: DANE, EEVV. Cálculos propios.", fontsize=7)
     fig.tight_layout(rect=(0, 0.04, 1, 1))
@@ -383,7 +385,7 @@ def grafico_g8(resumen: pd.DataFrame, resumen_aj: pd.DataFrame):
     fig.suptitle("Desigualdad departamental del BPN, 2005-2024", fontsize=12)
     fig.text(0.01, 0.005,
              "Theil ponderado por nacidos con peso conocido. PAF frente a la referencia "
-             "fija (cinco departamentos). Bandas: IC 95 % por simulación binomial.\n"
+             "fija (seis departamentos). Bandas: IC 95 % por simulación binomial.\n"
              "Fuente: DANE, Estadísticas Vitales. Cálculos propios.", fontsize=7)
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     return fig

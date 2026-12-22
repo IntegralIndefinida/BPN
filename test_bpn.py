@@ -125,7 +125,7 @@ def test_p_wild():
 def test_referencia_fija():
     import obj2_desigualdades as o2
     assert [cb.DPTO_NOM[c] for c in o2.DPTOS_REF] == [
-        "Caquetá", "Putumayo", "Casanare", "Meta", "Huila"]
+        "Caquetá", "Putumayo", "Casanare", "Tolima", "Huila", "Meta"]
     d = pd.DataFrame({"dpto_res": [18, 86, 11], "quinq": 1,
                       "nacidos": [1000.0, 3000.0, 5000.0],
                       "con_peso": [1000.0, 3000.0, 5000.0],

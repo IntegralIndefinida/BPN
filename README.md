@@ -61,7 +61,7 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 | `sintesis.ipynb` | síntesis del análisis: recalcula y muestra tablas y gráficos |
 | `comun_bpn.py` | rutas, etiquetas, carga con `dd.eevv`, celdas de conteos, imputación de altitud, caché, helpers (Wilson, APC Poisson, Excel, gráficos, log) |
 | `obj1_evolucion.py` | prevalencia nacional (cruda y estandarizada), APC (nacional y por subconjunto de registros: con residencia conocida, sin Chocó, La Guajira y Cesar), departamentos, calidad del registro del peso, flujo de registros según la fuente del certificado (hojas `Flujo_registros` y `RNEC_por_ocurrencia`) y origen del faltante (hoja `Faltante_peso_origen`), sexo, distribución del peso, descomposición de la tendencia por semanas de gestación (Kitagawa), corrimiento hacia 28-37 semanas (pretérmino y semana 37 por separado, por tipo de parto, paridad, educación, régimen y departamento, prueba con el peso y defunciones fetales), migración (madres nacidas en Venezuela, 2024: cota de su aporte al BPN, RP cruda y ajustada, departamentos, madres no aseguradas 2018-2024 y alza antes y después de 2015), G1 y G12–G15 |
-| `obj2_desigualdades.py` | Theil/MLD, RP/DP frente al promedio nacional y RP/DP/PAF frente a una referencia fija (grupo de cinco departamentos de baja prevalencia, hojas `_fija`; las principales son las ajustadas por altitud y edad, `_aj_fija`), por quinquenio y año, con IC 95 %; la referencia móvil (mínimo elegible de cada periodo) queda como sensibilidad; sensibilidad del PAF a la referencia y validación del grupo (hojas `PAF_referencias` y `Referencia_fija`); G7/G8 |
+| `obj2_desigualdades.py` | Theil/MLD, RP/DP frente al promedio nacional y RP/DP/PAF frente a una referencia fija (grupo de seis departamentos de baja prevalencia, hojas `_fija`; las principales son las ajustadas por altitud y edad, `_aj_fija`), por quinquenio y año, con IC 95 %; la referencia móvil (mínimo elegible de cada periodo) queda como sensibilidad; sensibilidad del PAF a la referencia y validación del grupo (hojas `PAF_referencias` y `Referencia_fija`); G7/G8 |
 | `obj3_educacion.py` | prevalencias por educación y régimen, Poisson M0–M5 con errores cluster dpto (principal: M4, con altitud y efectos fijos de departamento; M5 = M4 con BPN a término), RII/SII con el ajuste de M4 (incluido el régimen, así que 2008-2024) por quinquenio y cotas extremas por educación faltante; sensibilidad del gradiente (sin régimen, educación faltante como categoría, paridad, etnia y área), tendencia del RII con el mismo ajuste y bootstrap wild por departamento y controles con la semana 37, % sin dato por año, G9/G10 |
 | `obj4_concentracion.py` | estandarización indirecta por altitud y edad, índices C/W/E por regresión conveniente (Kakwani), 11 variantes (una sin Chocó, La Guajira y Cesar), bootstrap por departamento, trienios 2008-2010 vs 2022-2024 y vs 2019-2021 (antes del quiebre de registro de 2022) con bootstrap pareado, curvas G3–G6/G11, G2 |
 | `complementos.py` | análisis pedidos en la revisión por pares (objetivo `5` de `correr.py`): reparto del efecto de composición de Kitagawa por semanas con tres convenciones, distribución del peso dentro de cada grupo de semanas, tendencia estandarizada por edad, paridad y educación, composición de las madres, APC por tramos, registro y atención del parto en los departamentos de referencia, controles prenatales por año, cambio entre trienios de W y E, influencia de cada departamento en C, madres por nivel educativo, gradiente educativo en una misma muestra y sensibilidad del efecto de la altitud (área de residencia, altitud continua y predicción con un desplazamiento de 102 g por 1.000 m); salida `Complementos_revision_BPN.xlsx` y `log_05_complementos` |
@@ -113,12 +113,15 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
   `C_trienios`, y por eso los índices de esa variante no coinciden entre las
   dos hojas.
 - Referencia fija del objetivo 2 (`DPTOS_REF`): Caquetá, Putumayo, Casanare,
-  Meta y Huila, elegibles en los cuatro quinquenios. Se eligió una sola vez
-  con toda la serie, por tener la menor prevalencia ajustada 2005-2024. Al
-  corregir la altitud de Medellín, Tolima quedó cuarto (7,25 %) y Meta sexto
-  (7,33 %); el grupo se mantuvo. Con solo 2005-2014 habrían salido tres de los
-  cinco (Caldas y Tolima en lugar de Caquetá y Meta). El PAF es lo "mejor alcanzable" entre departamentos, no una
-  meta causal.
+  Tolima, Huila y Meta, los seis departamentos elegibles en los cuatro
+  quinquenios con menor prevalencia ajustada 2005-2024. El grupo sale de los
+  mismos datos que se analizan y se revisó después de ver los resultados: eran
+  cinco, sin Tolima, y al corregir la altitud de Medellín los puestos 4 a 6
+  quedaron casi empatados (7,25 a 7,33 %). Con solo 2015-2024 salen los mismos
+  seis; con solo 2005-2014, cuatro (Caldas y Norte de Santander en lugar de
+  Caquetá y Meta). No se elige con los primeros años porque los departamentos
+  bajos al inicio tienden a subir y el PAF bajaría por construcción. El PAF es
+  lo "mejor alcanzable" entre departamentos, no una meta causal.
 - El régimen de afiliación solo es comparable desde 2008 (objetivos 3 y 4).
 - "A término" significa siempre 38 semanas y más en partos únicos, con
   `T_GES` (los 20 años). Los resultados que usan la semana 37 son controles

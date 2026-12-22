@@ -213,7 +213,8 @@ def apc_tramos(celdas: pd.DataFrame) -> pd.DataFrame:
 
 # R6. ¿La referencia tiene poco BPN o lo registra peor? Registro y atención
 
-REFERENCIA, RESTO, PAIS = "Referencia (5 departamentos)", "Resto de departamentos", "Colombia"
+REFERENCIA = f"Referencia ({len(o2.DPTOS_REF)} departamentos)"
+RESTO, PAIS = "Resto de departamentos", "Colombia"
 _SIN_DATO = "Sin información"
 
 
@@ -232,7 +233,7 @@ def _pct(d: pd.DataFrame, caso: pd.Series, conocido: pd.Series, peso: str = "n")
 
 
 def registro_referencia(celdas: pd.DataFrame, tp: pd.DataFrame) -> pd.DataFrame:
-    """Por quinquenio, en la referencia, cada uno de sus cinco departamentos,
+    """Por quinquenio, en la referencia, cada uno de sus departamentos,
     el resto y el país: % de partos en institución de salud y atendidos por
     médico, % de nacidos sin peso y en zona rural, y perfil obstétrico de los
     partos únicos (% de cesáreas, % de nacidos antes de las 38 semanas y BPN
