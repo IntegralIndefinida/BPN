@@ -339,6 +339,34 @@ def medidas_resumen(panel: pd.DataFrame, fija: bool = False,
          "dt_ext", "rt_ext_el", "dt_ext_el"]]
 
 
+def cambio_quinquenios(panel: pd.DataFrame, rep: pd.DataFrame, version: str) -> pd.DataFrame:
+    """Cambio de cada medida entre el primer y el último quinquenio, con la
+    referencia fija. IC 95 % percentil del cambio, pareado: los dos quinquenios
+    usan la misma réplica de `rep`. La última fila compara Bogotá con La Guajira."""
+    q, rep_q = _quinquenios(panel), _sumar_quinquenio(rep, panel)
+    medidas = []
+    for k in (1, len(QUINQ_ETQ)):
+        d = q[q["quinq"] == k]
+        n, dptos = d["con_peso"].to_numpy(float), d["dpto_res"].tolist()
+        # columna 0: el valor observado; las demás, las réplicas
+        p = np.column_stack([d["bpn_n"], rep_q.loc[d.index]]).T / n
+        mu, es_ref = p @ n / n.sum(), d["dpto_res"].isin(DPTOS_REF).to_numpy()
+        ref, r = _ref_replicas(p * n, n, None, es_ref), p / mu[:, None]
+        bog, guaj = p[:, dptos.index(11)], p[:, dptos.index(44)]
+        medidas.append({"Theil (x1000)": 1000 * (r * np.log(r)) @ n / n.sum(),
+                        "PAF (%)": 100 * (mu - ref) / mu,
+                        "Nacional menos referencia (pp)": 100 * (mu - ref),
+                        "RP de Bogotá": bog / ref, "DP de Bogotá (pp)": 100 * (bog - ref),
+                        "RP de Bogotá menos RP de La Guajira": (bog - guaj) / ref})
+    ini, fin = medidas
+    lim = lambda x: np.percentile(x[1:], [2.5, 97.5])
+    return pd.DataFrame([{"prevalencia": version, "medida": m, "ini": ini[m][0], "fin": fin[m][0],
+                          "fin_li": lim(fin[m])[0], "fin_ls": lim(fin[m])[1],
+                          "cambio": (fin[m] - ini[m])[0], "cambio_li": lim(fin[m] - ini[m])[0],
+                          "cambio_ls": lim(fin[m] - ini[m])[1],
+                          "pct_replicas_fin_mayor_0": 100 * (fin[m][1:] > 0).mean()} for m in ini])
+
+
 # D. La referencia fija: sensibilidad del PAF y validación de la elección
 
 def paf_referencias(panel: pd.DataFrame, panel_aj: pd.DataFrame) -> pd.DataFrame:
@@ -556,7 +584,13 @@ def calcular(celdas: pd.DataFrame) -> dict:
             r |= {f"RP_DP_quinquenio{suf}": quinq, f"RP_DP_ancho{suf}": rt_dt_ancho(quinq),
                   f"RP_DP_anual{suf}": rt_dt_anual(p, fija, rep),
                   f"Medidas_resumen{suf}": medidas_resumen(p, fija, rep)}
-    return {**r, "PAF_referencias": paf_referencias(panel, panel_aj),
+    crudas = pd.DataFrame(np.random.default_rng(SEMILLA).binomial(
+        panel["con_peso"].round().astype(int), panel["bpn_n"] / panel["con_peso"],
+        size=(REPS, len(panel))).T.astype(float), index=panel.index)
+    return {**r, "Cambio_quinquenios": pd.concat(
+                [cambio_quinquenios(panel_aj, rep_aj, "Ajustada"),
+                 cambio_quinquenios(panel, crudas, "Cruda")], ignore_index=True),
+            "PAF_referencias": paf_referencias(panel, panel_aj),
             "Sensibilidad_altitud": sensibilidad_altitud(celdas, panel),
             "Altitud_sin_departamento": altitud_sin_departamento(celdas, panel),
             "Referencia_fija": referencia_fija(celdas, panel, panel_aj),
@@ -599,6 +633,8 @@ def imprimir(r: dict) -> None:
               [["periodo", "mu", "ref", "dpto_ref", "paf", "paf_li", "paf_ls",
                 "theil", "theil_li", "theil_ls", "rt_ext_el"]]
               .round(2).to_string(index=False))
+    print("\n--- Cambio entre 2005-2009 y 2020-2024 (referencia fija) ---")
+    print(r["Cambio_quinquenios"].round(2).to_string(index=False))
     print("\n--- RP/DP anual ---")
     anual = r["RP_DP_anual"]
     print(anual[anual["anio"].isin([2005, 2024])][["anio", "departamento", "pct", "ref", "rt"]]

@@ -117,7 +117,8 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
   de la altitud, que se apoya en pocos departamentos: el IC sale de 1.000 muestras
   de departamentos con reemplazo; en cada una se reestima el modelo
   (`replicas_altitud`), se aplica a los 33 y se sortean los casos. Por eso los IC
-  ajustados son mucho más anchos y asimétricos que los crudos.
+  ajustados son mucho más anchos y asimétricos que los crudos. La hoja
+  `Cambio_quinquenios` da el IC pareado del cambio entre 2005-2009 y 2020-2024.
 - `Diferencia_trienios` usa solo los `N` departamentos presentes en los dos
   periodos. En "Sin departamentos con >5 % sin peso" son menos que en
   `C_trienios`, y por eso los índices de esa variante no coinciden entre las

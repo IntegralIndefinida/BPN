@@ -20,6 +20,7 @@
 #  16. reestimar_altitud: con cada departamento una vez, la estandarización de
 #      siempre; con repetidos, el modelo ajustado a los datos repetidos
 #  17. replicas_estandarizado: el mismo C que ic_conc sobre pct_is
+#  18. cambio_quinquenios: los mismos valores que las tablas por quinquenio
 
 import warnings
 from pathlib import Path
@@ -309,6 +310,27 @@ def test_reestimar_altitud():
     repetido = pd.concat([d[d["dpto_res"].ne(13)], d[d["dpto_res"].eq(8)]])
     b = _modelo_altitud(repetido).params
     assert np.isclose(r["rp_alto"][1], np.exp(b["alt_cat_6"]))
+
+
+def test_cambio_quinquenios():
+    """Los valores observados son los de medidas_resumen y rt_dt_quinquenio, y
+    réplicas iguales a lo observado dan un IC de ancho cero."""
+    import obj2_desigualdades as o2
+    rng = np.random.default_rng(8)
+    d = pd.DataFrame([{"anio": a, "dpto_res": dp, "n": float(rng.integers(3000, 9000))}
+                      for dp in cb.DPTOS_VALIDOS for a in range(2005, 2025)])
+    d["con_peso"] = d["n"]
+    d["bpn_n"] = rng.binomial(d["n"].astype(int), 0.06 + d["dpto_res"] / 2000).astype(float)
+    p = o2.panel_dpto_anio(d)
+    c = o2.cambio_quinquenios(p, pd.DataFrame({i: p["bpn_n"] for i in range(3)}), "x").set_index("medida")
+    m = o2.medidas_resumen(p, True).set_index("periodo").loc[["2005-2009", "2020-2024"]]
+    for medida, col in [("Theil (x1000)", "theil"), ("PAF (%)", "paf"),
+                        ("Nacional menos referencia (pp)", "par")]:
+        assert np.allclose(c.loc[medida, ["ini", "fin"]].astype(float), m[col]), medida
+    bog = o2.rt_dt_quinquenio(p, True).query("dpto_res == 11").set_index("quinq")
+    assert np.isclose(c.loc["RP de Bogotá", "fin"], bog.loc["2020-2024", "rt"])
+    assert np.isclose(c.loc["DP de Bogotá (pp)", "ini"], bog.loc["2005-2009", "dt"])
+    assert np.allclose(c["cambio_li"], c["cambio"]) and np.allclose(c["cambio_ls"], c["cambio"])
 
 
 def test_replicas_estandarizado():
