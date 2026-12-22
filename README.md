@@ -57,7 +57,7 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
 ## Scripts
 
 | Script | Contenido |
-|---|---|---|
+|---|---|
 | `correr.py` | corre los objetivos y guarda log, xlsx y png |
 | `sintesis.ipynb` | síntesis del análisis: recalcula y muestra tablas y gráficos |
 | `comun_bpn.py` | rutas, etiquetas, carga con `dd.eevv`, celdas de conteos, imputación de altitud, caché, helpers (Wilson, APC Poisson, Excel, gráficos, log) |
@@ -79,8 +79,8 @@ Ningún módulo escribe archivos por su cuenta: eso lo hace `correr.py`.
   aceleran los Poisson ~10 millones de registros.
 - La caché de celdas está en `resultados/procesados/celdas/`
   (un parquet + un JSON por año). La huella incluye el stat del archivo del
-  DANE, la versión de `dane-data` y los bytes de `comun_bpn.py`: si cambia
-  el módulo, se recalculan todas las celdas. El registro de cargas queda en
+  DANE, la versión y el código de `dane-data`, `comun_bpn.py` y el CSV de
+  altitud: si cambia alguno, se recalculan todas las celdas. El registro de cargas queda en
   `procesados/control_carga.csv`. Para forzar el recálculo, borrar
   esa carpeta.
 - La imputación de altitud (media del departamento ponderada por nacimientos)
