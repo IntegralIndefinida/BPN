@@ -153,8 +153,7 @@ def composicion_madres(celdas: pd.DataFrame) -> pd.DataFrame:
                       "pct_menor_20": pct("edad6", [1]),
                       "pct_35_o_mas": pct("edad6", [5, 6]),
                       "pct_educ_superior": pct("educ4", [4])})
-    m = cb.conteos(["parto_multiple", "bajo_peso"],
-                   list(range(cb.ANIO_INI, cb.ANIO_FIN + 1)), dropna=False)
+    m = cb.conteos(["parto_multiple", "bajo_peso"], dropna=False)
     m = m[m["parto_multiple"].notna() & m["bajo_peso"].notna()]
     m = m.assign(mult=m["parto_multiple"].astype(bool),
                  bpn=m["n"].where(m["bajo_peso"].astype(bool), 0))
@@ -239,9 +238,8 @@ def registro_referencia(celdas: pd.DataFrame, tp: pd.DataFrame) -> pd.DataFrame:
     partos únicos (% de cesáreas, % de nacidos antes de las 38 semanas y BPN
     en los de 38 semanas y más). Cada porcentaje se calcula sobre los
     registros con el dato."""
-    anios = list(range(cb.ANIO_INI, cb.ANIO_FIN + 1))
     quinq = lambda a: ((a - cb.ANIO_INI) // 5 + 1).map(o2.QUINQ_ETQ)
-    sp = cb.conteos(["dpto_residencia", "sitio_parto", "atencion_parto"], anios, dropna=False)
+    sp = cb.conteos(["dpto_residencia", "sitio_parto", "atencion_parto"], dropna=False)
     sp = sp.assign(quinq=quinq(sp["anio"]), dpto=sp["dpto_residencia"].astype("float"))
     sitio, aten = sp["sitio_parto"].astype(object), sp["atencion_parto"].astype(object)
     ce = celdas.assign(quinq=quinq(celdas["anio"]))
@@ -280,7 +278,7 @@ def registro_referencia(celdas: pd.DataFrame, tp: pd.DataFrame) -> pd.DataFrame:
 def controles_anual() -> pd.DataFrame:
     """Por año: % de nacidos sin dato de controles prenatales y, entre los que
     lo tienen, % sin ningún control, con cuatro o más y con ocho o más, y media."""
-    d = cb.conteos(["consultas"], list(range(cb.ANIO_INI, cb.ANIO_FIN + 1)), dropna=False)
+    d = cb.conteos(["consultas"], dropna=False)
     k = d["consultas"].astype("float")
     con = d[k.notna()].assign(k=k[k.notna()])
     tot, n = d.groupby("anio")["n"].sum(), con.groupby("anio")["n"].sum()

@@ -322,11 +322,11 @@ def cargar_celdas() -> pd.DataFrame:
 
 # 4. FRECUENCIAS que no salen de las celdas (dd.eevv.serie_conteos)
 
-def conteos(por, anios=None, dropna: bool = True) -> pd.DataFrame:
-    """Conteos de nacimientos por año y las columnas `por` (serie_conteos)."""
-    if anios is None:   # serie_conteos usaría todo lo descargado (2025 incompleto)
-        anios = list(range(ANIO_INI, ANIO_FIN + 1))
-    return dd.eevv.serie_conteos(anios, tipo="nacimientos", por=por, dropna=dropna)
+def conteos(por, dropna: bool = True) -> pd.DataFrame:
+    """Conteos de nacimientos 2005-2024 por año y las columnas `por`. Los años
+    van explícitos: serie_conteos usaría todo lo descargado (2025 incompleto)."""
+    return dd.eevv.serie_conteos(list(range(ANIO_INI, ANIO_FIN + 1)),
+                                 tipo="nacimientos", por=por, dropna=dropna)
 
 
 # 5. ESTADÍSTICA COMÚN

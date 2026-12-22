@@ -274,10 +274,9 @@ def faltante_peso_origen(celdas: pd.DataFrame, flujo: pd.DataFrame) -> pd.DataFr
 # C6. Por sexo del nacido vivo y año (se excluye el sexo indeterminado)
 
 def por_sexo() -> pd.DataFrame:
-    anios = list(range(cb.ANIO_INI, cb.ANIO_FIN + 1))
-    tot = cb.conteos(["sexo"], anios)
+    tot = cb.conteos(["sexo"])
     tot = tot[tot["sexo"].isin(["Hombre", "Mujer"])]
-    bp = cb.conteos(["sexo", "bajo_peso"], anios)
+    bp = cb.conteos(["sexo", "bajo_peso"])
     bp = bp[bp["sexo"].isin(["Hombre", "Mujer"])]
     bpn = (bp[bp["bajo_peso"].eq(True)].groupby(["anio", "sexo"])["n"].sum()
            .rename("bpn_n"))
@@ -296,8 +295,7 @@ def por_sexo() -> pd.DataFrame:
 # C7. Distribución del peso al nacer por año (%)
 
 def distribucion_peso() -> pd.DataFrame:
-    anios = list(range(cb.ANIO_INI, cb.ANIO_FIN + 1))
-    d = cb.conteos(["peso_grupo"], anios)
+    d = cb.conteos(["peso_grupo"])
     d["g"] = d["peso_grupo"].map(_MAP_PESO)
     d = d[d["g"].notna()]                     # sin peso no conocido (se excluyen)
     total = d.groupby("anio")["n"].sum()
@@ -336,8 +334,7 @@ def por_gestacion() -> pd.DataFrame:
     """Por año y grupo de semanas de gestación, entre los nacidos con peso:
     participación del grupo, % BPN dentro del grupo y aporte al % BPN nacional
     (los aportes de un año suman su prevalencia)."""
-    d = cb.conteos(["gestacion_grupo", "bajo_peso"],
-                   list(range(cb.ANIO_INI, cb.ANIO_FIN + 1)), dropna=False)
+    d = cb.conteos(["gestacion_grupo", "bajo_peso"], dropna=False)
     d = d[d["bajo_peso"].notna()]
     d = d.assign(
         gestacion=pd.Categorical(d["gestacion_grupo"].astype(object).map(_MAP_GEST)
@@ -412,8 +409,7 @@ def tabla_parto() -> pd.DataFrame:
     explícita y reporta su porcentaje."""
     d = cb.conteos(["gestacion_grupo", "prematuro", "peso_grupo", "cesarea",
                     "parto_multiple", "hijos_nacidos_vivos", "nivel_educativo_madre",
-                    "regimen_salud", "dpto_residencia"],
-                   list(range(cb.ANIO_INI, cb.ANIO_FIN + 1)), dropna=False)
+                    "regimen_salud", "dpto_residencia"], dropna=False)
     obj = lambda c: d[c].astype(object)
     gest3 = obj("gestacion_grupo").map(_MAP_GEST)
     fina = gest3.mask(gest3.eq("28 a 37 sem.") & obj("prematuro").eq(True), "28 a 36 sem.")
