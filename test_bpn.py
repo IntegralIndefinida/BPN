@@ -245,28 +245,8 @@ def test_imputar_altitud_referencia():
 
 
 if __name__ == "__main__":
-    test_ic_vec_igual_ic_conc()
-    print("ok: ic_vec == ic_conc")
-    test_peso_grupo()
-    print("ok: _peso_grupo (grupos y gramos)")
-    test_armonizar()
-    print("ok: _armonizar (BPN, término, semana 37, régimen, altitud, llaves)")
-    test_referencia_fija()
-    print("ok: referencia fija y móvil del objetivo 2")
-    test_ic_theil()
-    print("ok: cobertura del IC del Theil")
-    test_estandarizacion_altitud()
-    print("ok: la estandarización quita el efecto de la altitud y la edad")
-    test_p_wild()
-    print("ok: _p_wild (bootstrap wild por departamento)")
-    test_atribucion_gestacion()
-    print("ok: atribución del cambio por semanas (tres convenciones)")
-    test_prevalencia_desplazada()
-    print("ok: prevalencia con la distribución del peso desplazada")
-    test_conteos_anios()
-    print("ok: conteos usa 2005-2024 por defecto")
-    test_rii_ajuste_m4()
-    print("ok: RII/SII con el ajuste de M4 (régimen, 2008-2024)")
-    test_imputar_altitud_referencia()
-    print("ok: altitud imputada con la referencia 2005-2024")
+    for nombre, prueba in list(globals().items()):
+        if nombre.startswith("test_"):
+            prueba()
+            print("ok:", nombre)
     print("Todas las pruebas pasaron.")
