@@ -133,7 +133,7 @@ def departamento_ancho(largo: pd.DataFrame) -> pd.DataFrame:
 
 def calidad_peso(celdas: pd.DataFrame) -> pd.DataFrame:
     d = celdas[celdas["dpto_res"].gt(0)].copy()
-    d["quinq"] = 1 + (d["anio"] - 2005) // 5
+    d["quinq"] = cb.quinquenio(d["anio"])
     d = (d.groupby(["dpto_res", "quinq"])
          .agg(nacidos_vivos=("n", "sum"), con_peso=("con_peso", "sum")).reset_index())
     d["pct_sin_peso"] = 100 * (d["nacidos_vivos"] - d["con_peso"]) / d["nacidos_vivos"]

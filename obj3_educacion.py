@@ -416,7 +416,7 @@ def rii_tendencia(c: pd.DataFrame) -> pd.DataFrame:
         d = d0[(d0["regimen"] != 9) & (d0["alt_cat"] != 9) & (d0[n] > 0)]
         a0 = int(d["anio"].min())
         base = _controles_m4(d)
-        quinq = 1 + (d["anio"] - 2005) // 5
+        quinq = cb.quinquenio(d["anio"])
         q0 = int(quinq.min())
         inter = pd.DataFrame({f"ridit_q{q}": d["ridit"] * (quinq == q)
                               for q in sorted(quinq.unique()) if q != q0})

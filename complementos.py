@@ -239,7 +239,7 @@ def registro_referencia(celdas: pd.DataFrame, tp: pd.DataFrame) -> pd.DataFrame:
     partos únicos (% de cesáreas, % de nacidos antes de las 38 semanas y BPN
     en los de 38 semanas y más). Cada porcentaje se calcula sobre los
     registros con el dato."""
-    quinq = lambda a: ((a - cb.ANIO_INI) // 5 + 1).map(o2.QUINQ_ETQ)
+    quinq = lambda a: cb.quinquenio(a).map(o2.QUINQ_ETQ)
     sp = cb.conteos(["dpto_residencia", "sitio_parto", "atencion_parto"], dropna=False)
     sp = sp.assign(quinq=quinq(sp["anio"]), dpto=sp["dpto_residencia"].astype("float"))
     sitio, aten = sp["sitio_parto"].astype(object), sp["atencion_parto"].astype(object)
@@ -323,7 +323,7 @@ def educacion_distribucion(celdas: pd.DataFrame) -> pd.DataFrame:
     educativo (sobre las que tienen el dato) y % de indígenas en el nivel más
     bajo y en el total (sobre las que tienen etnia registrada)."""
     c = celdas[celdas["con_peso"].gt(0)]
-    c = c.assign(quinq=((c["anio"] - cb.ANIO_INI) // 5 + 1).map(o2.QUINQ_ETQ))
+    c = c.assign(quinq=cb.quinquenio(c["anio"]).map(o2.QUINQ_ETQ))
     e = c[c["educ4"].notna()]
     t = e.groupby(["quinq", "educ4"], observed=True)["con_peso"].sum().unstack("educ4")
     d = (100 * t.div(t.sum(axis=1), axis=0)).rename(

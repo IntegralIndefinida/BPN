@@ -350,6 +350,11 @@ def conteos(por, dropna: bool = True) -> pd.DataFrame:
 
 # 5. ESTADÍSTICA COMÚN
 
+def quinquenio(anio):
+    """Quinquenio del año: 1 = 2005-2009, ..., 4 = 2020-2024."""
+    return 1 + (anio - ANIO_INI) // 5
+
+
 def wilson(casos, n):
     """IC de Wilson de una proporción (li, ls) en porcentaje, como el análisis."""
     from statsmodels.stats.proportion import proportion_confint

@@ -49,7 +49,7 @@ def panel_dpto_anio(celdas: pd.DataFrame) -> pd.DataFrame:
          .agg(nacidos=("n", "sum"), con_peso=("con_peso", "sum"),
               bpn_n=("bpn_n", "sum")).reset_index())
     d["departamento"] = d["dpto_res"].map(cb.DPTO_NOM)
-    d["quinq"] = 1 + (d["anio"] - 2005) // 5
+    d["quinq"] = cb.quinquenio(d["anio"])
     return d
 
 
